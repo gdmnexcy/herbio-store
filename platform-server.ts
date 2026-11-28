@@ -247,8 +247,8 @@ Bun.serve({ port, async fetch(request) {
     const byId=new Map(products.map(p=>[p.id,p]));const lines:any[]=[];
     for(const [key,quantity] of quantities){const [productId,variantId]=key.split('|');const product:any=byId.get(productId);const variant=(product?.variants||[]).find((v:any)=>v.id===variantId);if(variantId&&!variant)return json({error:'Обраний комплект більше недоступний'},400);lines.push({id:product.id,name:product.name,variant_id:variant?.id||'',variant_label:variant?(variant.name+(variant.grams?' · '+variant.grams:'')):'',price_kopecks:variant?Number(variant.price_kopecks):Number(product.price_kopecks),quantity})}
     let customer=await currentCustomer(request);const c=b.customer||{};
-    if(customer) customer=(await db.query('UPDATE customers SET name=COALESCE(NULLIF($1,''),name),phone=COALESCE(NULLIF($2,''),phone),updated_at=now() WHERE id=$3 RETURNING *',[String(c.fullName||''),String(c.phone||''),customer.id])).rows[0];
-    else customer=(await db.query('INSERT INTO customers(name,phone,updated_at) VALUES($1,$2,now()) RETURNING *',[String(c.fullName||''),String(c.phone||'')])).rows[0];
+    if(customer) customer=(await db.query("UPDATE customers SET name=COALESCE(NULLIF($1,''),name),phone=COALESCE(NULLIF($2,''),phone),updated_at=now() WHERE id=$3 RETURNING *",[String(c.fullName||''),String(c.phone||''),customer.id])).rows[0];
+    else customer=(await db.query("INSERT INTO customers(name,phone,updated_at) VALUES($1,$2,now()) RETURNING *",[String(c.fullName||''),String(c.phone||'')])).rows[0];
     const total=lines.reduce((sum,p)=>sum+Number(p.price_kopecks)*p.quantity,0);const profile=await customerSummary(customer.id);const publicId='HB-'+crypto.randomUUID().slice(0,8).toUpperCase();
     const landingSlug=String(b.landingSlug||'').trim();const landingId=landingSlug?(await db.query('SELECT id FROM landing_pages WHERE slug=$1',[landingSlug])).rows[0]?.id||null:null;
     const eventId=crypto.randomUUID();
