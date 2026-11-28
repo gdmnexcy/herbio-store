@@ -183,8 +183,3 @@ SELECT 'spirulina', id, 'Спіруліна', 'Спіруліна | HERBIO', 'С
 FROM products WHERE slug='spirulina'
 ON CONFLICT (slug) DO UPDATE SET status='published', published_at=COALESCE(landing_pages.published_at, now());
 
-
--- Configurable Mini / Standart / Maxi packs per product.
-ALTER TABLE products ADD COLUMN IF NOT EXISTS variants JSONB NOT NULL DEFAULT '[]'::jsonb;
-ALTER TABLE order_items ADD COLUMN IF NOT EXISTS variant_id TEXT NOT NULL DEFAULT '';
-ALTER TABLE order_items ADD COLUMN IF NOT EXISTS variant_label TEXT NOT NULL DEFAULT '';
