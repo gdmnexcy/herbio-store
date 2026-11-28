@@ -188,8 +188,3 @@ ON CONFLICT (slug) DO UPDATE SET status='published', published_at=COALESCE(landi
 ALTER TABLE products ADD COLUMN IF NOT EXISTS variants JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE order_items ADD COLUMN IF NOT EXISTS variant_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE order_items ADD COLUMN IF NOT EXISTS variant_label TEXT NOT NULL DEFAULT '';
-DO $$ BEGIN
-  ALTER TABLE order_items DROP CONSTRAINT IF EXISTS order_items_pkey;
-  ALTER TABLE order_items ADD CONSTRAINT order_items_pkey PRIMARY KEY (order_id, product_id, variant_id);
-EXCEPTION WHEN duplicate_object THEN NULL;
-END $$;
