@@ -183,3 +183,5 @@ SELECT 'spirulina', id, 'Спіруліна', 'Спіруліна | HERBIO', 'С
 FROM products WHERE slug='spirulina'
 ON CONFLICT (slug) DO UPDATE SET status='published', published_at=COALESCE(landing_pages.published_at, now());
 
+
+ALTER TABLE landing_pages ADD COLUMN IF NOT EXISTS offer_cards JSONB NOT NULL DEFAULT '[]'::jsonb;
