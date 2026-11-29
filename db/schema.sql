@@ -130,6 +130,10 @@ CREATE INDEX IF NOT EXISTS landing_blocks_position_idx ON landing_blocks(landing
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ;
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS telegram_username TEXT;
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS nova_poshta_city TEXT;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS nova_poshta_city_ref TEXT;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS nova_poshta_branch TEXT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS nova_poshta_city TEXT;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS full_name TEXT;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS phone TEXT;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS nova_poshta_branch TEXT;
