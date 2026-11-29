@@ -185,6 +185,16 @@ Bun.serve({ port, async fetch(request) {
     const {rows}=await db.query("SELECT o.public_id,o.status,o.total_kopecks,o.currency,o.created_at,COALESCE(json_agg(json_build_object('name',p.name,'quantity',oi.quantity,'price',oi.unit_price_kopecks)) FILTER (WHERE p.id IS NOT NULL),'[]') AS items FROM orders o LEFT JOIN order_items oi ON oi.order_id=o.id LEFT JOIN products p ON p.id=oi.product_id WHERE o.customer_id=$1 GROUP BY o.id ORDER BY o.created_at DESC",[customer.id]);
     return json(rows.map(o=>({...o,total:Math.round(o.total_kopecks/100)})));
   }
+  if (url.pathname === '/api/public/nova-poshta/cities' && request.method === 'GET') {
+    const q=(url.searchParams.get('q')||'').trim();if(q.length<2)return json([]);
+    const apiKey=process.env.NOVA_POSHTA_API_KEY||'';if(!apiKey)return json({error:'Сервіс Нової пошти ще не налаштований'},503);
+    try{const response=await fetch('https://api.novaposhta.ua/v2.0/json/',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({apiKey,modelName:'Address',calledMethod:'searchSettlements',methodProperties:{CityName:q,Limit:'10'}})});const data:any=await response.json();const list=(data?.data?.[0]?.Addresses||[]).map((x:any)=>({name:x.Present||x.MainDescription||'',ref:x.DeliveryCity||x.Ref||''})).filter((x:any)=>x.name&&x.ref);return json(list)}catch{return json({error:'Не вдалося знайти місто'},502)}
+  }
+  if (url.pathname === '/api/public/nova-poshta/warehouses' && request.method === 'GET') {
+    const cityRef=(url.searchParams.get('cityRef')||'').trim(),q=(url.searchParams.get('q')||'').trim();if(!cityRef)return json([]);
+    const apiKey=process.env.NOVA_POSHTA_API_KEY||'';if(!apiKey)return json({error:'Сервіс Нової пошти ще не налаштований'},503);
+    try{const response=await fetch('https://api.novaposhta.ua/v2.0/json/',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({apiKey,modelName:'AddressGeneral',calledMethod:'getWarehouses',methodProperties:{CityRef:cityRef,FindByString:q,Limit:'20',Page:'1'}})});const data:any=await response.json();return json((data?.data||[]).map((x:any)=>({name:x.Description||'',ref:x.Ref||''})).filter((x:any)=>x.name))}catch{return json({error:'Не вдалося знайти відділення'},502)}
+  }
   if (url.pathname === '/api/public/orders' && request.method === 'POST') {
     const b:any=await request.json().catch(()=>({}));const quantities=new Map<string,number>();for(const item of (b.items||[])){const id=String(item?.productId||'');const qty=Math.max(1,Math.min(99,Number(item?.quantity)||1));if(id)quantities.set(id,(quantities.get(id)||0)+qty)}const productIds=Array.from(quantities.keys());
     if(!productIds.length)return json({error:'Кошик порожній'},400);
@@ -194,7 +204,7 @@ Bun.serve({ port, async fetch(request) {
     if(customer) customer=(await db.query('UPDATE customers SET name=COALESCE(NULLIF($1,\'\'),name),phone=COALESCE(NULLIF($2,\'\'),phone),updated_at=now() WHERE id=$3 RETURNING *',[String(c.fullName||''),String(c.phone||''),customer.id])).rows[0];
     else customer=(await db.query('INSERT INTO customers(name,phone,updated_at) VALUES($1,$2,now()) RETURNING *',[String(c.fullName||''),String(c.phone||'')])).rows[0];
     const total=products.reduce((sum,p)=>sum+Number(p.price_kopecks)*(quantities.get(p.id)||1),0);const profile=await customerSummary(customer.id);const publicId='HB-'+crypto.randomUUID().slice(0,8).toUpperCase();
-    const order=(await db.query("INSERT INTO orders(public_id,customer_id,source,total_kopecks,meta_event_id,full_name,phone,nova_poshta_branch,loyalty_rate) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,public_id",[publicId,customer.id,b.telegramInitData?'telegram':'web',total,crypto.randomUUID(),String(c.fullName||''),String(c.phone||''),String(c.novaPoshtaBranch||''),profile?.loyaltyRate||0])).rows[0];
+    const order=(await db.query("INSERT INTO orders(public_id,customer_id,source,total_kopecks,meta_event_id,full_name,phone,nova_poshta_branch,contact_method,loyalty_rate) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id,public_id",[publicId,customer.id,b.telegramInitData?'telegram':'web',total,crypto.randomUUID(),String(c.fullName||''),String(c.phone||''),String(c.novaPoshtaBranch||''),String(c.contactMethod||''),profile?.loyaltyRate||0])).rows[0];
     for(const p of products) await db.query('INSERT INTO order_items(order_id,product_id,quantity,unit_price_kopecks) VALUES($1,$2,$3,$4)',[order.id,p.id,quantities.get(p.id)||1,p.price_kopecks]);
     return json({orderId:order.public_id,loyaltyRate:profile?.loyaltyRate||0},201);
   }
