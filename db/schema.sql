@@ -190,3 +190,8 @@ ON CONFLICT (slug) DO UPDATE SET status='published', published_at=COALESCE(landi
 
 
 ALTER TABLE landing_pages ADD COLUMN IF NOT EXISTS offer_cards JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+CREATE TABLE IF NOT EXISTS telegram_order_chats (
+  chat_id TEXT PRIMARY KEY,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
