@@ -34,11 +34,14 @@ async function load(){cancel();try{if(tab==='products'){cache=await api('/api/ad
 create.onclick=()=>{if(tab==='products')productForm();else if(tab==='landings')landingForm()};document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;document.querySelectorAll('[data-tab]').forEach(q=>q.classList.toggle('active',q===b));load()});load();
 </script>`);
 
+const adminSession = adminPassword ? crypto.createHash('sha256').update(adminPassword).digest('hex') : '';
+const sameSecret = (left: string, right: string) => left.length === right.length && crypto.timingSafeEqual(Buffer.from(left), Buffer.from(right));
 const requireAdmin = (request: Request) => {
   const auth = request.headers.get('authorization') || '';
   const encoded = auth.match(/^Basic\s+(.+)$/i)?.[1];
   const token = encoded ? Buffer.from(encoded, 'base64').toString('utf8').split(':').slice(1).join(':') : auth.replace(/^Bearer\s+/i, '');
-  return Boolean(adminPassword && token && token.length === adminPassword.length && crypto.timingSafeEqual(Buffer.from(token), Buffer.from(adminPassword)));
+  const cookie = (request.headers.get('cookie') || '').match(/(?:^|;\s*)herbio_admin=([^;]+)/)?.[1] || '';
+  return Boolean(adminPassword && ((token && sameSecret(token, adminPassword)) || (cookie && adminSession && sameSecret(cookie, adminSession))));
 };
 const json = (data: unknown, status = 200) => Response.json(data, { status });
 const escape = (value: unknown) => String(value ?? '').replace(/[&<>'"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[char]!));
@@ -216,14 +219,14 @@ Bun.serve({ port, async fetch(request) {
     const total=products.reduce((sum,p)=>sum+Number(p.price_kopecks)*(quantities.get(p.id)||1),0);const profile=await customerSummary(customer.id);const publicId='HB-'+crypto.randomUUID().slice(0,8).toUpperCase();
     const order=(await db.query("INSERT INTO orders(public_id,customer_id,source,total_kopecks,meta_event_id,full_name,phone,nova_poshta_branch,contact_method,loyalty_rate) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id,public_id",[publicId,customer.id,b.telegramInitData?'telegram':'web',total,crypto.randomUUID(),String(c.fullName||''),String(c.phone||''),String(c.novaPoshtaBranch||''),String(c.contactMethod||''),profile?.loyaltyRate||0])).rows[0];
     for(const p of products) await db.query('INSERT INTO order_items(order_id,product_id,quantity,unit_price_kopecks) VALUES($1,$2,$3,$4)',[order.id,p.id,quantities.get(p.id)||1,p.price_kopecks]);
-    void appendOrderToSheet({publicId:order.public_id,customer:c,city:String(c.novaPoshtaCity||''),branch:String(c.novaPoshtaBranch||''),contact:String(b.contactMethod||''),source:b.telegramInitData?'telegram':'web',landing:String(b.landingSlug||''),items:products.map((p:any)=>({name:p.name,quantity:quantities.get(p.id)||1,isUpsell:Array.isArray(b.upsellProductIds)&&b.upsellProductIds.includes(p.id),amount:Number(p.price_kopecks)*(quantities.get(p.id)||1)})),total,createdAt:new Date()}).catch(error=>console.error('Google Sheets order sync failed',error));
+    let sheetSynced=true;try{await appendOrderToSheet({publicId:order.public_id,customer:c,city:String(c.novaPoshtaCity||''),branch:String(c.novaPoshtaBranch||''),contact:String(b.contactMethod||''),source:b.telegramInitData?'telegram':'web',landing:String(b.landingSlug||''),items:products.map((p:any)=>({name:p.name,quantity:quantities.get(p.id)||1,isUpsell:Array.isArray(b.upsellProductIds)&&b.upsellProductIds.includes(p.id),amount:Number(p.price_kopecks)*(quantities.get(p.id)||1)})),total,createdAt:new Date()})}catch(error){sheetSynced=false;console.error('Google Sheets order sync failed',error)};
     void sendOrderToTelegram({publicId:order.public_id,customer:c,city:String(c.novaPoshtaCity||''),branch:String(c.novaPoshtaBranch||''),contact:String(b.contactMethod||''),items:products.map((p:any)=>({name:p.name,quantity:quantities.get(p.id)||1,isUpsell:Array.isArray(b.upsellProductIds)&&b.upsellProductIds.includes(p.id),amount:Number(p.price_kopecks)*(quantities.get(p.id)||1)})),total}).catch(error=>console.error('Telegram order notify failed',error));
-    return json({orderId:order.public_id,loyaltyRate:profile?.loyaltyRate||0},201);
+    return json({orderId:order.public_id,loyaltyRate:profile?.loyaltyRate||0,sheetSynced},201);
   }
   if (url.pathname === '/') return Response.redirect(new URL('/admin', url), 302);
   if (url.pathname === '/admin') {
     if (!requireAdmin(request)) return new Response('Authentication required', { status: 401, headers: { 'www-authenticate': 'Basic realm="HERBIO Admin"' } });
-    return new Response(adminPage, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+    return new Response(adminPage, { headers: { 'content-type': 'text/html; charset=utf-8', 'set-cookie': 'herbio_admin=' + adminSession + '; Path=/; Max-Age=28800; HttpOnly; Secure; SameSite=Strict' } });
   }
   if (url.pathname.startsWith('/api/admin/')) {
     if (!requireAdmin(request)) return json({ error: 'Unauthorized' }, 401);
