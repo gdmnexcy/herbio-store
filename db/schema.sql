@@ -133,6 +133,7 @@ ALTER TABLE customers ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL D
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS full_name TEXT;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS phone TEXT;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS nova_poshta_branch TEXT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS contact_method TEXT;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS loyalty_rate SMALLINT NOT NULL DEFAULT 0;
 CREATE UNIQUE INDEX IF NOT EXISTS customers_email_unique_idx ON customers (lower(email)) WHERE email IS NOT NULL;
 CREATE INDEX IF NOT EXISTS customers_telegram_idx ON customers (telegram_user_id);
