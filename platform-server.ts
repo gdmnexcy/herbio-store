@@ -32,7 +32,35 @@ const items=document.getElementById('items'),editor=document.getElementById('edi
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));const money=v=>new Intl.NumberFormat('uk-UA',{style:'currency',currency:'UAH',maximumFractionDigits:0}).format(Number(v)/100);
 async function api(path,opt={}){const r=await fetch(path,{credentials:'same-origin',headers:{'content-type':'application/json'},...opt});const d=await r.json().catch(()=>null);if(!r.ok||!d)throw Error(d?.error||'Не вдалося виконати запит ('+r.status+'). Спробуйте ще раз.');return d}function msg(t,b=false){notice.textContent=t;notice.style.color=b?'#a13a33':'#1f4d36';setTimeout(()=>notice.textContent='',5000)}function cancel(){editor.hidden=true}
 function productForm(p={active:true,catalog_visible:true}){editor.hidden=false;editor.innerHTML='<p class="eyebrow">'+(p.id?'РЕДАГУВАННЯ ТОВАРУ':'НОВИЙ ТОВАР')+'</p><h2>'+ (p.id?'Змінити товар':'Додати товар')+'</h2><form id="form" class="form-grid"><input name="name" required placeholder="Назва" value="'+esc(p.name)+'"><input name="category" placeholder="Категорія" value="'+esc(p.category)+'"><input name="price" required type="number" min="0" step="1" placeholder="Ціна, ₴" value="'+(p.price_kopecks?p.price_kopecks/100:'')+'"><input name="format" placeholder="Формат" value="'+esc(p.format)+'"><textarea class="wide" name="shortDescription" placeholder="Короткий опис">'+esc(p.short_description)+'</textarea><textarea class="wide" name="description" placeholder="Повний опис">'+esc(p.description)+'</textarea><input class="wide" name="note" placeholder="Примітка" value="'+esc(p.note)+'"><label class="wide">Фото товару <input name="image" type="file" accept="image/png,image/jpeg,image/webp"></label><label class="check wide"><input name="isHot" type="checkbox" '+(p.is_hot?'checked':'')+'> HOT · показувати в топ-3 на головній</label><label class="check wide"><input name="active" type="checkbox" '+(p.active?'checked':'')+'> Товар активний для замовлень</label><label class="check wide"><input name="catalogVisible" type="checkbox" '+(p.catalog_visible!==false?'checked':'')+'> Показувати у каталозі та на головній</label><div class="wide actions"><button class="button">Зберегти</button><button class="secondary" type="button" id="cancel">Скасувати</button></div></form>';document.getElementById('cancel').onclick=cancel;document.getElementById('form').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),body={name:f.get('name'),category:f.get('category'),price:Number(f.get('price')),format:f.get('format'),shortDescription:f.get('shortDescription'),description:f.get('description'),note:f.get('note'),active:f.get('active')==='on',catalogVisible:f.get('catalogVisible')==='on',isHot:f.get('isHot')==='on'};const file=f.get('image');try{if(file&&file.name){const fd=new FormData();fd.append('file',file);const up=await fetch('/api/admin/media',{method:'POST',body:fd});const media=await up.json();if(!up.ok)throw Error(media.error||'Не вдалося завантажити фото');body.imageId=media.id}await api(p.id?'/api/admin/products/'+p.id:'/api/admin/products',{method:p.id?'PATCH':'POST',body:JSON.stringify(body)});cancel();msg('Товар збережено');load()}catch(e){msg(e.message,true)}}}
-function landingForm(l={status:'draft',upsell_product_ids:[]}){editor.hidden=false;const opts=cache.products.map(p=>'<option value="'+p.id+'" '+(p.id===l.product_id?'selected':'')+'>'+esc(p.name)+'</option>').join('');const ups=cache.products.filter(p=>p.id!==l.product_id).map(p=>'<option value="'+p.id+'" '+((l.upsell_product_ids||[]).includes(p.id)?'selected':'')+'>'+esc(p.name)+'</option>').join('');editor.innerHTML='<p class="eyebrow">'+(l.id?'РЕДАГУВАННЯ ЛЕНДИНГУ':'НОВИЙ ЛЕНДИНГ')+'</p><h2>'+ (l.id?'Змінити рекламну сторінку':'Створити лендинг')+'</h2><form id="form" class="form-grid"><input name="slug" required placeholder="URL: spirulina" value="'+esc(l.slug)+'"><select name="productId"><option value="">Без товару</option>'+opts+'</select><input name="title" required placeholder="Назва в адмінці" value="'+esc(l.title)+'"><select name="status"><option value="draft" '+(l.status==='draft'?'selected':'')+'>Чернетка</option><option value="published" '+(l.status==='published'?'selected':'')+'>Опубліковано</option></select><input class="wide" name="heroTitle" required placeholder="Головний заголовок" value="'+esc(l.hero_title)+'"><div class="wide"><button class="secondary" type="button" data-page-heading>Підзаголовок</button><small> Виділіть рядок або поставте в нього курсор.</small><textarea name="heroText" placeholder="Текст під заголовком">'+esc(l.hero_text)+'</textarea></div><small class="wide">Форматування: <b>**жирний текст**</b> · <i>*курсив*</i> · новий абзац — порожній рядок.</small><label class="wide">Фото обкладинки лендингу <input name="heroImage" type="file" accept="image/png,image/jpeg,image/webp"></label><input name="ctaLabel" placeholder="Текст кнопки покупки" value="'+esc(l.cta_label||'Купити')+'"><input name="catalogCtaLabel" placeholder="Текст кнопки каталогу" value="'+esc(l.catalog_cta_label||'Переглянути каталог')+'"><label class="wide">Допродажі: оберіть до 3 товарів <select name="upsells" multiple size="4">'+ups+'</select></label><label class="wide">Оффери на лендингу <textarea name="offerCards" placeholder="Бейдж | Заголовок | Опис | Стара ціна | Акційна ціна | Текст кнопки | slug товару"></textarea><small>Один рядок — одна картка. Приклад: Вигідний набір | GREEN DUO | Спіруліна + хлорела | 1748 | 1499 | Купити набір | spirulina</small></label><input name="b1t" placeholder="Блок 1 — заголовок" value="'+esc(l.benefit_1_title)+'"><textarea name="b1x" placeholder="Блок 1 — текст">'+esc(l.benefit_1_text)+'</textarea><input name="b2t" placeholder="Блок 2 — заголовок" value="'+esc(l.benefit_2_title)+'"><textarea name="b2x" placeholder="Блок 2 — текст">'+esc(l.benefit_2_text)+'</textarea><input name="b3t" placeholder="Блок 3 — заголовок" value="'+esc(l.benefit_3_title)+'"><textarea name="b3x" placeholder="Блок 3 — текст">'+esc(l.benefit_3_text)+'</textarea><input class="wide" name="metaTitle" placeholder="Meta title" value="'+esc(l.meta_title)+'"><textarea class="wide" name="metaDescription" placeholder="Meta description">'+esc(l.meta_description)+'</textarea><div class="wide actions"><button class="button">Зберегти</button><button class="secondary" type="button" id="cancel">Скасувати</button></div></form>';bindPageHeading(editor);document.querySelector('[name="offerCards"]').value=(Array.isArray(l.offer_cards)?l.offer_cards:[]).filter(x=>x&&typeof x==='object').map(x=>[x.badge,x.title,x.text,x.oldPrice,x.price,x.cta,x.productSlug].join(' | ')).join('\n');document.getElementById('cancel').onclick=cancel;document.getElementById('form').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),body=Object.fromEntries(f);body.status=f.get('status')==='published'?'published':'draft';body.upsellProductIds=f.getAll('upsells').slice(0,3);body.benefit1Title=f.get('b1t');body.benefit1Text=f.get('b1x');body.benefit2Title=f.get('b2t');body.benefit2Text=f.get('b2x');body.benefit3Title=f.get('b3t');body.benefit3Text=f.get('b3x');body.offerCards=String(f.get('offerCards')||'').split(/\n+/).map(function(line){const a=line.split('|').map(function(v){return v.trim()});return {badge:a[0]||'',title:a[1]||'',text:a[2]||'',oldPrice:a[3]||'',price:a[4]||'',cta:a[5]||'Купити',productSlug:a[6]||''}}).filter(function(x){return x.title});const file=f.get('heroImage');try{if(file&&file.name){const fd=new FormData();fd.append('file',file);const up=await fetch('/api/admin/media',{method:'POST',body:fd});const media=await up.json();if(!up.ok)throw Error(media.error||'Не вдалося завантажити фото');body.heroImageId=media.id}const saved=await api(l.id?'/api/admin/landings/'+l.id:'/api/admin/landings',{method:l.id?'PATCH':'POST',body:JSON.stringify(body)});cancel();msg(saved.status==='published'?'Лендинг опубліковано: herbio.store/l/'+saved.slug:'Чернетку лендингу збережено');load()}catch(e){msg(e.message,true)}}}
+function landingForm(l={status:'draft',upsell_product_ids:[]}){editor.hidden=false;const opts=cache.products.map(p=>'<option value="'+p.id+'" '+(p.id===l.product_id?'selected':'')+'>'+esc(p.name)+'</option>').join('');const ups=cache.products.filter(p=>p.id!==l.product_id).map(p=>'<option value="'+p.id+'" '+((l.upsell_product_ids||[]).includes(p.id)?'selected':'')+'>'+esc(p.name)+'</option>').join('');editor.innerHTML='<p class="eyebrow">'+(l.id?'РЕДАГУВАННЯ ЛЕНДИНГУ':'НОВИЙ ЛЕНДИНГ')+'</p><h2>'+ (l.id?'Змінити рекламну сторінку':'Створити лендинг')+'</h2><form id="form" class="form-grid"><input name="slug" required placeholder="URL: spirulina" value="'+esc(l.slug)+'"><select name="productId"><option value="">Без товару</option>'+opts+'</select><input name="title" required placeholder="Назва в адмінці" value="'+esc(l.title)+'"><select name="status"><option value="draft" '+(l.status==='draft'?'selected':'')+'>Чернетка</option><option value="published" '+(l.status==='published'?'selected':'')+'>Опубліковано</option></select><input class="wide" name="heroTitle" required placeholder="Головний заголовок" value="'+esc(l.hero_title)+'"><div class="wide"><button class="secondary" type="button" data-page-heading>Підзаголовок</button><small> Виділіть рядок або поставте в нього курсор.</small><textarea name="heroText" placeholder="Текст під заголовком">'+esc(l.hero_text)+'</textarea></div><small class="wide">Форматування: <b>**жирний текст**</b> · <i>*курсив*</i> · новий абзац — порожній рядок.</small><label class="wide">Фото обкладинки лендингу <input name="heroImage" type="file" accept="image/png,image/jpeg,image/webp"></label><input name="ctaLabel" placeholder="Текст кнопки покупки" value="'+esc(l.cta_label||'Купити')+'"><input name="catalogCtaLabel" placeholder="Текст кнопки каталогу" value="'+esc(l.catalog_cta_label||'Переглянути каталог')+'"><label class="wide">Допродажі: оберіть до 3 товарів <select name="upsells" multiple size="4">'+ups+'</select></label><label class="wide">Оффери на лендингу <textarea name="offerCards" placeholder="Бейдж | Заголовок | Опис | Стара ціна | Акційна ціна | Текст кнопки | slug товару"></textarea><small>Один рядок — одна картка. Приклад: Вигідний набір | GREEN DUO | Спіруліна + хлорела | 1748 | 1499 | Купити набір | spirulina</small></label><input name="b1t" placeholder="Блок 1 — заголовок" value="'+esc(l.benefit_1_title)+'"><textarea name="b1x" placeholder="Блок 1 — текст">'+esc(l.benefit_1_text)+'</textarea><input name="b2t" placeholder="Блок 2 — заголовок" value="'+esc(l.benefit_2_title)+'"><textarea name="b2x" placeholder="Блок 2 — текст">'+esc(l.benefit_2_text)+'</textarea><input name="b3t" placeholder="Блок 3 — заголовок" value="'+esc(l.benefit_3_title)+'"><textarea name="b3x" placeholder="Блок 3 — текст">'+esc(l.benefit_3_text)+'</textarea><input class="wide" name="metaTitle" placeholder="Meta title" value="'+esc(l.meta_title)+'"><textarea class="wide" name="metaDescription" placeholder="Meta description">'+esc(l.meta_description)+'</textarea><div class="wide actions"><button class="button">Зберегти</button><button class="secondary" type="button" id="cancel">Скасувати</button></div></form>';bindPageHeading(editor);document.querySelector('[name="offerCards"]').value=(Array.isArray(l.offer_cards)?l.offer_cards:[]).filter(x=>x&&typeof x==='object').map(x=>[x.badge,x.title,x.text,x.oldPrice,x.price,x.cta,x.productSlug].join(' | ')).join('\n');document.getElementById('cancel').onclick=cancel;document.getElementById('form').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),body=Object.fromEntries(f);body.status=f.get('status')==='published'?'published':'draft';body.upsellProductIds=f.getAll('upsells').slice(0,3);body.benefit1Title=f.get('b1t');body.benefit1Text=f.get('b1x');body.benefit2Title=f.get('b2t');body.benefit2Text=f.get('b2x');body.benefit3Title=f.get('b3t');body.benefit3Text=f.get('b3x');body.offerCards=String(f.get('offerCards')||'').split(/\n+/).map(function(line){const a=line.split('|').map(function(v){return v.trim()});return {badge:a[0]||'',title:a[1]||'',text:a[2]||'',oldPrice:a[3]||'',price:a[4]||'',cta:a[5]||'Купити',productSlug:a[6]||''}}).filter(function(x){return x.title});const file=f.get('heroImage');try{if(file&&file.name){const fd=new FormData();fd.append('file',file);const up=await fetch('/api/admin/media',{method:'POST',body:fd});const media=await up.json();if(!up.ok)throw Error(media.error||'Не вдалося завантажити фото');body.heroImageId=media.id}const saved=await api(l.id?'/api/admin/landings/'+l.id:'/api/admin/landings',{method:l.id?'PATCH':'POST',body:JSON.stringify(body)});cancel();msg(saved.status==='published'?'Лендинг опубліковано: herbio.store/l/'+saved.slug:'Чернетку лендингу збережено');load()}catch(e){msg(e.message,true)}};if(l.id)appendLandingMetaForm(l)}
+function appendLandingMetaForm(landing) {
+  const panel = document.createElement('section');
+  panel.className = 'panel';
+  panel.innerHTML = '<h3>Meta Pixel та Conversions API</h3><form class="form-grid"><label>Pixel ID<input name="pixelId" required inputmode="numeric" pattern="[0-9]{5,30}" value="'+esc(landing.meta_pixel_id)+'"></label><label>Токен Conversions API<input name="token" type="password" autocomplete="new-password" placeholder="'+(landing.meta_has_token?'Токен збережено':'Вставте токен')+'"></label><label class="check wide"><input type="checkbox" name="enabled" '+(landing.meta_enabled!==false?'checked':'')+'> Увімкнути Meta для цього лендингу</label><p class="muted wide">Порожнє поле токена зберігає попередній токен для того самого Pixel ID.</p><div class="wide actions"><button class="button">Зберегти Meta</button><span role="status"></span></div></form>';
+  editor.append(panel);
+  const form = panel.querySelector('form');
+  const status = panel.querySelector('[role="status"]');
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const fields = new FormData(form);
+    const button = form.querySelector('button');
+    button.disabled = true;
+    status.textContent = 'Зберігаємо…';
+    try {
+      const saved = await api('/api/admin/landings/'+landing.id+'/meta', {
+        method:'PUT', body:JSON.stringify({pixelId:fields.get('pixelId'),token:fields.get('token'),enabled:fields.has('enabled')}),
+      });
+      Object.assign(landing, {meta_pixel_id:saved.pixel_id,meta_has_token:saved.has_token,meta_enabled:saved.enabled});
+      form.elements.token.value = '';
+      form.elements.token.placeholder = saved.has_token ? 'Токен збережено' : 'Вставте токен';
+      status.textContent = saved.enabled ? (saved.has_token ? 'Pixel і токен збережено' : 'Pixel збережено. Додайте токен для серверних подій.') : 'Meta вимкнено';
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  };
+}
 function bindPageHeading(panel) {
   const input = panel.querySelector('[name="lead"], [name="heroText"]');
   panel.querySelector('[data-page-heading]').onclick = () => {
@@ -121,6 +149,41 @@ async function upsertTelegramCustomer(user: any) {
   return rows[0];
 }
 
+function metaTokenKey(version: string) {
+  const secret = version === 'key' ? process.env.META_TOKEN_ENCRYPTION_KEY : adminPassword;
+  if (!secret) throw Error('Missing Meta encryption key');
+  return crypto.createHash('sha256').update('herbio-meta-token:').update(secret).digest();
+}
+function encryptMetaToken(token: string) {
+  const version = process.env.META_TOKEN_ENCRYPTION_KEY ? 'key' : 'admin';
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', metaTokenKey(version), iv);
+  const encrypted = Buffer.concat([cipher.update(token, 'utf8'), cipher.final()]);
+  return [version, iv.toString('base64url'), cipher.getAuthTag().toString('base64url'), encrypted.toString('base64url')].join('.');
+}
+function decryptMetaToken(stored: string) {
+  const [version, iv, tag, encrypted] = stored.split('.');
+  if (!['key', 'admin'].includes(version) || !iv || !tag || !encrypted) throw Error('Invalid Meta token format');
+  const decipher = crypto.createDecipheriv('aes-256-gcm', metaTokenKey(version), Buffer.from(iv, 'base64url'));
+  decipher.setAuthTag(Buffer.from(tag, 'base64url'));
+  return Buffer.concat([decipher.update(Buffer.from(encrypted, 'base64url')), decipher.final()]).toString('utf8');
+}
+async function sendMetaPurchase(integration: any, event: object) {
+  const url = 'https://graph.facebook.com/v25.0/' + encodeURIComponent(integration.pixel_id) + '/events';
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { authorization: 'Bearer ' + decryptMetaToken(integration.capi_token_encrypted), 'content-type': 'application/json' },
+    body: JSON.stringify({ data: [event] }),
+    signal: AbortSignal.timeout(3500),
+  });
+  const result: any = await response.json().catch(() => null);
+  if (!response.ok || !(result?.events_received > 0)) {
+    console.warn('Meta Purchase rejected', { status: response.status, code: result?.error?.code, subcode: result?.error?.error_subcode });
+    return false;
+  }
+  return true;
+}
+
 async function createProduct(body: any) {
   const slug = String(body.slug || body.name || '').toLowerCase().trim().replace(/[^a-z0-9а-яіїєґ]+/gi, '-').replace(/^-|-$/g, '');
   const { rows } = await db.query('INSERT INTO products(slug,name,category,short_description,description,format,note,price_kopecks,image_id,is_hot,catalog_visible) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *', [slug, body.name, body.category, body.shortDescription || '', body.description || '', body.format || '', body.note || '', Math.round(Number(body.price || 0) * 100), body.imageId || null, Boolean(body.isHot), body.catalogVisible !== false]);
@@ -152,11 +215,12 @@ Bun.serve({ port, async fetch(request) {
     const { rows } = await db.query('SELECT * FROM landing_pages WHERE slug=$1 AND status=$2', [publicLandingMatch[1], 'published']);
     const landing = rows[0];
     if (!landing) return json({ error: 'Not found' }, 404);
+    const pixel = (await db.query('SELECT pixel_id FROM meta_integrations WHERE landing_id=$1 AND enabled=true', [landing.id])).rows[0];
     const product = landing.product_id ? (await db.query('SELECT * FROM products WHERE id=$1', [landing.product_id])).rows[0] : null;
     const upsells = landing.upsell_product_ids?.length ? (await db.query('SELECT * FROM products WHERE id = ANY($1::uuid[]) AND active=true', [landing.upsell_product_ids])).rows : [];
     const productData = product ? { ...product, price: Math.round(product.price_kopecks/100), image_url: product.image_id ? new URL('/media/'+product.image_id,url).toString() : null } : null;
     const upsellData = upsells.map(p => ({ ...p, price:Math.round(p.price_kopecks/100), image_url:p.image_id ? new URL('/media/'+p.image_id,url).toString() : null }));
-    return json({ landing:{...landing, offer_cards:Array.isArray(landing.offer_cards)?landing.offer_cards:[], hero_image_url:landing.hero_image_id ? new URL('/media/'+landing.hero_image_id,url).toString() : null}, product:productData, upsells:upsellData });
+    return json({ landing:{...landing, offer_cards:Array.isArray(landing.offer_cards)?landing.offer_cards:[], hero_image_url:landing.hero_image_id ? new URL('/media/'+landing.hero_image_id,url).toString() : null}, product:productData, upsells:upsellData, metaPixelId:pixel?.pixel_id || null });
   }
 
   if (url.pathname === '/api/public/telegram/orders-webhook' && request.method === 'POST') {
@@ -232,17 +296,53 @@ Bun.serve({ port, async fetch(request) {
   if (url.pathname === '/api/public/orders' && request.method === 'POST') {
     const b:any=await request.json().catch(()=>({}));const quantities=new Map<string,number>();for(const item of (b.items||[])){const id=String(item?.productId||'');const qty=Math.max(1,Math.min(99,Number(item?.quantity)||1));if(id)quantities.set(id,(quantities.get(id)||0)+qty)}const productIds=Array.from(quantities.keys());
     if(!productIds.length)return json({error:'Кошик порожній'},400);
-    const {rows:products}=await db.query('SELECT id,name,price_kopecks FROM products WHERE id=ANY($1::uuid[]) AND active=true',[productIds]);
+    const {rows:products}=await db.query('SELECT id,slug,name,price_kopecks FROM products WHERE id=ANY($1::uuid[]) AND active=true',[productIds]);
     if(products.length!==productIds.length)return json({error:'Один із товарів недоступний'},400);
     let customer=await currentCustomer(request);const c=b.customer||{};
     if(customer) customer=(await db.query("UPDATE customers SET name=COALESCE(NULLIF($1,''),name),phone=COALESCE(NULLIF($2,''),phone),nova_poshta_city=COALESCE(NULLIF($3,''),nova_poshta_city),nova_poshta_city_ref=COALESCE(NULLIF($4,''),nova_poshta_city_ref),nova_poshta_branch=COALESCE(NULLIF($5,''),nova_poshta_branch),updated_at=now() WHERE id=$6 RETURNING *",[String(c.fullName||''),String(c.phone||''),String(c.novaPoshtaCity||''),String(c.novaPoshtaCityRef||''),String(c.novaPoshtaBranch||''),customer.id])).rows[0];
     else customer=(await db.query('INSERT INTO customers(name,phone,nova_poshta_city,nova_poshta_city_ref,nova_poshta_branch,updated_at) VALUES($1,$2,$3,$4,$5,now()) RETURNING *',[String(c.fullName||''),String(c.phone||''),String(c.novaPoshtaCity||''),String(c.novaPoshtaCityRef||''),String(c.novaPoshtaBranch||'')])).rows[0];
     const total=products.reduce((sum,p)=>sum+Number(p.price_kopecks)*(quantities.get(p.id)||1),0);const profile=await customerSummary(customer.id);const publicId='HB-'+crypto.randomUUID().slice(0,8).toUpperCase();
-    const order=(await db.query("INSERT INTO orders(public_id,customer_id,source,total_kopecks,meta_event_id,full_name,phone,nova_poshta_branch,contact_method,loyalty_rate) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id,public_id",[publicId,customer.id,b.telegramInitData?'telegram':'web',total,crypto.randomUUID(),String(c.fullName||''),String(c.phone||''),String(c.novaPoshtaBranch||''),String(c.contactMethod||''),profile?.loyaltyRate||0])).rows[0];
+    const landingSlug = String(b.landingSlug || '');
+    const landing = /^[a-z0-9-]{1,120}$/.test(landingSlug) ? (await db.query(
+      "SELECT l.id,l.title,l.product_id,l.upsell_product_ids,l.offer_cards,m.pixel_id,m.capi_token_encrypted FROM landing_pages l LEFT JOIN meta_integrations m ON m.landing_id=l.id AND m.enabled=true WHERE l.slug=$1 AND l.status='published'", [landingSlug],
+    )).rows[0] : null;
+    const linkedLanding = landing && products.some(product =>
+      product.id === landing.product_id || landing.upsell_product_ids?.includes(product.id) ||
+      (Array.isArray(landing.offer_cards) && landing.offer_cards.some((card: any) => card?.productSlug === product.slug))
+    ) ? landing : null;
+    const metaEventId = crypto.randomUUID();
+    const order=(await db.query("INSERT INTO orders(public_id,customer_id,source,total_kopecks,meta_event_id,full_name,phone,nova_poshta_branch,contact_method,loyalty_rate,landing_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id,public_id",[publicId,customer.id,b.telegramInitData?'telegram':'web',total,metaEventId,String(c.fullName||''),String(c.phone||''),String(c.novaPoshtaBranch||''),String(c.contactMethod||''),profile?.loyaltyRate||0,linkedLanding?.id || null])).rows[0];
     for(const p of products) await db.query('INSERT INTO order_items(order_id,product_id,quantity,unit_price_kopecks) VALUES($1,$2,$3,$4)',[order.id,p.id,quantities.get(p.id)||1,p.price_kopecks]);
+    const contents = products.map(product => ({
+      id: product.id, quantity: quantities.get(product.id) || 1, item_price: Number(product.price_kopecks) / 100,
+    }));
+    const purchase = linkedLanding?.pixel_id ? {
+      currency: 'UAH', value: total / 100, order_id: order.public_id,
+      content_type: 'product', content_ids: contents.map(item => item.id), contents,
+      num_items: contents.reduce((count, item) => count + item.quantity, 0),
+      content_name: linkedLanding.title,
+    } : null;
+    let metaDelivery: Promise<boolean> | null = null;
+    if (purchase && linkedLanding.capi_token_encrypted) {
+      const userData: Record<string, string | string[]> = {
+        client_user_agent: request.headers.get('user-agent') || '',
+      };
+      let phone = String(c.phone || '').replace(/\D/g, '');
+      if (/^0\d{9}$/.test(phone)) phone = '38' + phone;
+      if (/^[1-9]\d{10,14}$/.test(phone)) userData.ph = [crypto.createHash('sha256').update(phone).digest('hex')];
+      for (const name of ['fbp', 'fbc']) {
+        const value = String(b.metaAttribution?.[name] || '');
+        if (/^fb\.\d+\.\d+\.[A-Za-z0-9_.-]{1,250}$/.test(value)) userData[name] = value;
+      }
+      metaDelivery = sendMetaPurchase(linkedLanding, {
+        event_name: 'Purchase', event_id: metaEventId, event_time: Math.floor(Date.now() / 1000),
+        action_source: 'website', event_source_url: 'https://herbio.store/checkout?landing=' + encodeURIComponent(landingSlug),
+        user_data: userData, custom_data: purchase,
+      }).catch(() => { console.warn('Meta Purchase delivery failed', { orderId: order.public_id }); return false; });
+    }
     let sheetSynced=true;try{await appendOrderToSheet({publicId:order.public_id,customer:c,city:String(c.novaPoshtaCity||''),branch:String(c.novaPoshtaBranch||''),contact:String(b.contactMethod||''),source:b.telegramInitData?'telegram':'web',landing:String(b.landingSlug||''),items:products.map((p:any)=>({name:p.name,quantity:quantities.get(p.id)||1,isUpsell:Array.isArray(b.upsellProductIds)&&b.upsellProductIds.includes(p.id),amount:Number(p.price_kopecks)*(quantities.get(p.id)||1)})),total,createdAt:new Date()})}catch(error){sheetSynced=false;console.error('Google Sheets order sync failed',error)};
     void sendOrderToTelegram({publicId:order.public_id,customer:c,city:String(c.novaPoshtaCity||''),branch:String(c.novaPoshtaBranch||''),contact:String(b.contactMethod||''),items:products.map((p:any)=>({name:p.name,quantity:quantities.get(p.id)||1,isUpsell:Array.isArray(b.upsellProductIds)&&b.upsellProductIds.includes(p.id),amount:Number(p.price_kopecks)*(quantities.get(p.id)||1)})),total}).catch(error=>console.error('Telegram order notify failed',error));
-    return json({orderId:order.public_id,loyaltyRate:profile?.loyaltyRate||0,sheetSynced},201);
+    return json({orderId:order.public_id,loyaltyRate:profile?.loyaltyRate||0,sheetSynced, ...(purchase ? { metaEventId, metaPixelId: linkedLanding.pixel_id, purchase, metaServerSent: await metaDelivery } : {})},201);
   }
   if (url.pathname === '/admin.js') { if (!requireAdmin(request)) return new Response('Unauthorized', { status: 401 }); return new Response(adminClient, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-store' } }); }
   if (url.pathname === '/') return Response.redirect(new URL('/admin', url), 302);
@@ -286,13 +386,32 @@ Bun.serve({ port, async fetch(request) {
       if(!rows[0]) return json({ error:'Сторінку не знайдено' },404);
       return json(rows[0]);
     }
+    const landingMetaMatch = url.pathname.match(/^\/api\/admin\/landings\/([0-9a-f-]{36})\/meta$/);
+    if (landingMetaMatch && request.method === 'PUT') {
+      const body: any = await request.json().catch(() => null);
+      const pixel = String(body?.pixelId || '').trim();
+      const token = String(body?.token || '').trim();
+      if (!/^\d{5,30}$/.test(pixel) || token.length > 4096 || /\s/.test(token)) {
+        return json({ error: 'Перевірте Pixel ID і токен Conversions API' }, 400);
+      }
+      const id = landingMetaMatch[1];
+      if (!(await db.query('SELECT id FROM landing_pages WHERE id=$1', [id])).rows.length) {
+        return json({ error: 'Лендинг не знайдено' }, 404);
+      }
+      const encrypted = token ? encryptMetaToken(token) : '';
+      const { rows } = await db.query(
+        "INSERT INTO meta_integrations(landing_id,pixel_id,capi_token_encrypted,enabled) VALUES($1,$2,$3,$4) ON CONFLICT (landing_id) DO UPDATE SET pixel_id=EXCLUDED.pixel_id,capi_token_encrypted=CASE WHEN EXCLUDED.capi_token_encrypted<>'' OR meta_integrations.pixel_id<>EXCLUDED.pixel_id THEN EXCLUDED.capi_token_encrypted ELSE meta_integrations.capi_token_encrypted END,enabled=EXCLUDED.enabled,updated_at=now() RETURNING pixel_id,enabled,(capi_token_encrypted<>'') AS has_token",
+        [id, pixel, encrypted, body.enabled === true],
+      );
+      return json(rows[0]);
+    }
     const landingMatch=url.pathname.match(/^\/api\/admin\/landings\/([0-9a-f-]+)$/);
     if(landingMatch && request.method==='PATCH'){
       const b:any=await request.json();
       const {rows}=await db.query('UPDATE landing_pages SET slug=COALESCE($1,slug), product_id=CASE WHEN $21::boolean THEN $2 ELSE product_id END, title=COALESCE($3,title), meta_title=COALESCE($4,meta_title), meta_description=COALESCE($5,meta_description), hero_title=COALESCE($6,hero_title), hero_text=COALESCE($7,hero_text), cta_label=COALESCE($8,cta_label), status=COALESCE($9,status), hero_image_id=COALESCE($10,hero_image_id), catalog_cta_label=COALESCE($11,catalog_cta_label), benefit_1_title=COALESCE($12,benefit_1_title), benefit_1_text=COALESCE($13,benefit_1_text), benefit_2_title=COALESCE($14,benefit_2_title), benefit_2_text=COALESCE($15,benefit_2_text), benefit_3_title=COALESCE($16,benefit_3_title), benefit_3_text=COALESCE($17,benefit_3_text), upsell_product_ids=COALESCE($18,upsell_product_ids), offer_cards=COALESCE($19::jsonb,offer_cards), published_at=CASE WHEN COALESCE($9,status)=\'published\' THEN COALESCE(published_at,now()) ELSE published_at END, updated_at=now() WHERE id=$20 RETURNING *',[b.slug??null,b.productId||null,b.title??null,b.metaTitle??null,b.metaDescription??null,b.heroTitle??null,b.heroText??null,b.ctaLabel??null,b.status??null,b.heroImageId??null,b.catalogCtaLabel??null,b.benefit1Title??null,b.benefit1Text??null,b.benefit2Title??null,b.benefit2Text??null,b.benefit3Title??null,b.benefit3Text??null,Array.isArray(b.upsellProductIds)?b.upsellProductIds.filter(id=>id!==b.productId):null,Array.isArray(b.offerCards)?JSON.stringify(b.offerCards):null,landingMatch[1],Object.hasOwn(b,'productId')]);
       if(!rows[0])return json({error:'Лендинг не знайдено'},404);return json(rows[0]);
     }
-    if (url.pathname === '/api/admin/landings' && request.method === 'GET') return json((await db.query('SELECT l.*, p.name AS product_name FROM landing_pages l LEFT JOIN products p ON p.id=l.product_id ORDER BY l.updated_at DESC')).rows);
+    if (url.pathname === '/api/admin/landings' && request.method === 'GET') return json((await db.query('SELECT l.*, p.name AS product_name, m.pixel_id AS meta_pixel_id, m.enabled AS meta_enabled, COALESCE(m.capi_token_encrypted<>\'\',false) AS meta_has_token FROM landing_pages l LEFT JOIN products p ON p.id=l.product_id LEFT JOIN meta_integrations m ON m.landing_id=l.id ORDER BY l.updated_at DESC')).rows);
     if (url.pathname === '/api/admin/landings' && request.method === 'POST') { const b:any=await request.json(); const { rows }=await db.query('INSERT INTO landing_pages(slug,product_id,title,meta_title,meta_description,hero_title,hero_text,cta_label,hero_image_id,catalog_cta_label,benefit_1_title,benefit_1_text,benefit_2_title,benefit_2_text,benefit_3_title,benefit_3_text,upsell_product_ids,offer_cards,status,published_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18::jsonb,$19,CASE WHEN $19::text=\'published\' THEN now() END) RETURNING *',[b.slug,b.productId||null,b.title,b.metaTitle||b.title,b.metaDescription||'',b.heroTitle||b.title,b.heroText||'',b.ctaLabel||'Купити',b.heroImageId||null,b.catalogCtaLabel||'Переглянути каталог',b.benefit1Title||'',b.benefit1Text||'',b.benefit2Title||'',b.benefit2Text||'',b.benefit3Title||'',b.benefit3Text||'',Array.isArray(b.upsellProductIds)?b.upsellProductIds.filter(id=>id!==b.productId):[],JSON.stringify(Array.isArray(b.offerCards)?b.offerCards:[]),b.status==='published'?'published':'draft']); return json(rows[0],201); }
     return json({ error: 'Not found' }, 404);
   }
