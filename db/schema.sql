@@ -196,3 +196,12 @@ CREATE TABLE IF NOT EXISTS telegram_order_chats (
   chat_id TEXT PRIMARY KEY,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS landing_funnel_sessions (
+  landing_id UUID NOT NULL REFERENCES landing_pages(id) ON DELETE CASCADE,
+  visit_id UUID NOT NULL,
+  stage SMALLINT NOT NULL CHECK (stage BETWEEN 1 AND 4),
+  started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (landing_id, visit_id)
+);
+CREATE INDEX IF NOT EXISTS landing_funnel_started_at_idx ON landing_funnel_sessions(started_at);
