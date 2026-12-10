@@ -6,7 +6,25 @@ if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required for the
 const db = new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false });
 const adminPassword = process.env.ADMIN_PASSWORD;
 const ready = (async () => { const schema = await Bun.file('./db/schema.sql').text(); await db.query(schema); })();
-void ready.then(async()=>{const token=process.env.TELEGRAM_BOT_TOKEN||'';if(token)try{await fetch('https://api.telegram.org/bot'+token+'/setWebhook',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url:'https://herbio-app-production.up.railway.app/api/public/telegram/webhook',allowed_updates:['message']})})}catch{}const ordersToken=process.env.TELEGRAM_ORDERS_BOT_TOKEN||'';if(ordersToken)try{await fetch('https://api.telegram.org/bot'+ordersToken+'/setWebhook',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url:'https://herbio-app-production.up.railway.app/api/public/telegram/orders-webhook',allowed_updates:['message']})})}catch{}});
+function telegramWebhookSecret(token: string) {
+  return crypto.createHmac('sha256', token).update('herbio-login-webhook-v1').digest('hex');
+}
+void ready.then(async () => {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!token) return;
+  try {
+    const response = await fetch('https://api.telegram.org/bot'+token+'/setWebhook', {
+      method:'POST', headers:{'content-type':'application/json'}, signal:AbortSignal.timeout(8000),
+      body:JSON.stringify({
+        url:'https://herbio-app-production.up.railway.app/api/public/telegram/webhook',
+        secret_token:telegramWebhookSecret(token), allowed_updates:['message'],
+      }),
+    });
+    if (!response.ok) console.warn('Telegram login webhook registration failed',response.status);
+  } catch {
+    console.warn('Telegram login webhook registration failed');
+  }
+});
 
 const html = (title: string, body: string) => `<!doctype html><html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} | HERBIO</title><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=Manrope:wght@500;600;700&display=swap" rel="stylesheet"><style>:root{--f:#1f4d36;--i:#163327;--c:#f7f5ed;--s:#e6efe1;--l:#d2dfcd}*{box-sizing:border-box}body{margin:0;background:var(--c);color:var(--i);font:16px 'DM Sans',sans-serif}.bar{background:var(--f);color:#fff;padding:15px 5vw;letter-spacing:.08em;text-align:center}.admin{max-width:1180px;margin:0 auto;padding:48px 28px}.brand{font:600 28px Manrope;letter-spacing:.14em}.eyebrow{letter-spacing:.18em;font-size:12px;font-weight:700;color:#527664}.hero{padding:48px 0 35px;border-bottom:1px solid var(--l)}h1{font:600 clamp(36px,5vw,66px)/1.05 Manrope;margin:12px 0}p{line-height:1.6}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:32px 0}.card{background:#fffefa;border:1px solid var(--l);padding:24px;min-height:170px}.card h2{font:600 20px Manrope;margin:10px 0}.button{display:inline-block;background:var(--f);color:white;border:0;padding:12px 17px;font:600 14px 'DM Sans';text-decoration:none;cursor:pointer}.muted{color:#587062}input,textarea,select{width:100%;margin:5px 0 13px;padding:11px;border:1px solid var(--l);background:#fffefa;font:inherit}.panel{margin-top:30px;padding:25px;background:#fffefa;border:1px solid var(--l)}@media(max-width:700px){.grid{grid-template-columns:1fr}.admin{padding:28px 18px}}</style></head><body>${body}</body></html>`;
 
@@ -25,7 +43,10 @@ const adminPage = html('Адмінка', `
 <script src="/admin.js" defer></script>`);
 
 const adminSession = adminPassword ? crypto.createHash('sha256').update(adminPassword).digest('hex') : '';
-const sameSecret = (left: string, right: string) => left.length === right.length && crypto.timingSafeEqual(Buffer.from(left), Buffer.from(right));
+const sameSecret = (left: string, right: string) => {
+  const a = Buffer.from(left), b = Buffer.from(right);
+  return a.length === b.length && crypto.timingSafeEqual(a,b);
+};
 const adminClient = String.raw`window.addEventListener('error',function(event){console.error('HERBIO Admin error',event.error||event.message)});window.addEventListener('unhandledrejection',function(event){console.error('HERBIO Admin request error',event.reason)});
 
 const items=document.getElementById('items'),editor=document.getElementById('editor'),notice=document.getElementById('notice'),create=document.getElementById('create');let tab='products',cache=[];
@@ -122,9 +143,27 @@ const landingMarkup = (landing: any, product: any, pixelId?: string) => html(lan
 let googleTokenCache:{token:string,expiresAt:number}|null=null;
 const b64url=(value:string|Buffer)=>Buffer.from(value).toString('base64url');
 async function googleAccessToken(){if(googleTokenCache&&googleTokenCache.expiresAt>Date.now()+60000)return googleTokenCache.token;const raw=process.env.GOOGLE_SERVICE_ACCOUNT_JSON||'';if(!raw)throw new Error('Google Sheets не налаштовано');const key=JSON.parse(raw);const now=Math.floor(Date.now()/1000);const claim={iss:key.client_email,scope:'https://www.googleapis.com/auth/spreadsheets',aud:'https://oauth2.googleapis.com/token',iat:now,exp:now+3600};const unsigned=b64url(JSON.stringify({alg:'RS256',typ:'JWT'}))+'.'+b64url(JSON.stringify(claim));const signer=crypto.createSign('RSA-SHA256');signer.update(unsigned);signer.end();const assertion=unsigned+'.'+signer.sign(key.private_key).toString('base64url');const response=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'urn:ietf:params:oauth:grant-type:jwt-bearer',assertion})});const data:any=await response.json();if(!response.ok)throw new Error(data.error_description||'Не вдалося авторизувати Google Sheets');googleTokenCache={token:data.access_token,expiresAt:Date.now()+Math.max(60,Number(data.expires_in||3600)-60)*1000};return googleTokenCache.token}
-async function appendOrderToSheet(input:{publicId:string;customer:any;city:string;branch:string;contact:string;source:string;landing:string;items:any[];total:number;createdAt:Date}){const sheetId=process.env.GOOGLE_SHEETS_SPREADSHEET_ID||'';if(!sheetId)return;const token=await googleAccessToken();const when=input.createdAt.toLocaleString('uk-UA',{timeZone:'Europe/Kyiv',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});const [date,time]=when.split(', ');const normal=input.items.filter((x:any)=>!x.isUpsell),upsells=input.items.filter((x:any)=>x.isUpsell);const format=(list:any[])=>list.map((x:any)=>x.name+' × '+x.quantity).join('; ');const itemText=format(normal),upsellText=format(upsells);const row=[date||'',time||'',input.publicId,input.customer.fullName||'',input.customer.phone||'',(input.city?input.city+', ':'')+input.branch,input.contact,input.source,input.landing||'',itemText,'',upsellText,String(input.items.reduce((sum:number,x:any)=>sum+x.quantity,0)),String(Math.round(input.total/100)),input.total>=200000?'Так':'Ні','new'];const response=await fetch('https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(sheetId)+'/values/'+encodeURIComponent('Лист1!A:P')+':append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS',{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({values:[row]})});if(!response.ok)throw new Error('Google Sheets повернув '+response.status)}
-async function sendOrderToTelegram(input:{publicId:string;customer:any;city:string;branch:string;contact:string;items:any[];total:number}){const token=process.env.TELEGRAM_ORDERS_BOT_TOKEN||'';if(!token)return;const chats=(await db.query('SELECT chat_id FROM telegram_order_chats')).rows;const normal=input.items.filter((x:any)=>!x.isUpsell),upsells=input.items.filter((x:any)=>x.isUpsell);const lines=(list:any[])=>list.length?list.map((x:any)=>'• '+x.name+' × '+x.quantity).join('\n'):'—';const sum=(list:any[])=>list.reduce((n:number,x:any)=>n+Number(x.amount||0),0);const delivery=input.city?(input.city+', '+input.branch):input.branch;const free=input.total>=200000?'✅ Так':'❌ Ні';const money=(n:number)=>Math.round(n/100).toLocaleString('uk-UA')+' ₴';const text=['🛍 Нове замовлення '+input.publicId,'','👤 ФІО: '+(input.customer.fullName||'—'),'📞 Номер: '+(input.customer.phone||'—'),'💬 Спосіб зв’язку: '+(input.contact||'—'),'','📦 Замовлення:',lines(normal),'💰 Сума: '+money(sum(normal)),'','➕ Допродажі:',lines(upsells),'💰 Сума допродажів: '+money(sum(upsells)),'','💳 Всього: '+money(input.total),'🚚 Доставка: '+(delivery||'—'),'🎁 Безкоштовна доставка: '+free].join('\n');await Promise.all(chats.map((chat:any)=>fetch('https://api.telegram.org/bot'+token+'/sendMessage',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({chat_id:chat.chat_id,text})}).catch(()=>null)))}
+async function appendOrderToSheet(input:{publicId:string;customer:any;city:string;branch:string;contact:string;source:string;landing:string;items:any[];total:number;createdAt:Date}){const sheetId=process.env.GOOGLE_SHEETS_SPREADSHEET_ID||'';if(!sheetId)return;const token=await googleAccessToken();const when=input.createdAt.toLocaleString('uk-UA',{timeZone:'Europe/Kyiv',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});const [date,time]=when.split(', ');const normal=input.items.filter((x:any)=>!x.isUpsell),upsells=input.items.filter((x:any)=>x.isUpsell);const format=(list:any[])=>list.map((x:any)=>x.name+' × '+x.quantity).join('; ');const itemText=format(normal),upsellText=format(upsells);const row=[date||'',time||'',input.publicId,input.customer.fullName||'',input.customer.phone||'',(input.city?input.city+', ':'')+input.branch,input.contact,input.source,input.landing||'',itemText,'',upsellText,String(input.items.reduce((sum:number,x:any)=>sum+x.quantity,0)),String(Math.round(input.total/100)),input.total>=200000?'Так':'Ні','new'];const response=await fetch('https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(sheetId)+'/values/'+encodeURIComponent('Лист1!A:P')+':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS',{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({values:[row]})});if(!response.ok)throw new Error('Google Sheets повернув '+response.status)}
+async function sendOrderToTelegram(input:{publicId:string;customer:any;city:string;branch:string;contact:string;items:any[];total:number}){const token=process.env.TELEGRAM_ORDERS_BOT_TOKEN||'';if(!token)return;const chatId=(process.env.TELEGRAM_ORDERS_CHAT_ID||'').trim();if(!/^-?\d{1,20}$/.test(chatId))return;const normal=input.items.filter((x:any)=>!x.isUpsell),upsells=input.items.filter((x:any)=>x.isUpsell);const lines=(list:any[])=>list.length?list.map((x:any)=>'• '+x.name+' × '+x.quantity).join('\n'):'—';const sum=(list:any[])=>list.reduce((n:number,x:any)=>n+Number(x.amount||0),0);const delivery=input.city?(input.city+', '+input.branch):input.branch;const free=input.total>=200000?'✅ Так':'❌ Ні';const money=(n:number)=>Math.round(n/100).toLocaleString('uk-UA')+' ₴';const text=['🛍 Нове замовлення '+input.publicId,'','👤 ФІО: '+(input.customer.fullName||'—'),'📞 Номер: '+(input.customer.phone||'—'),'💬 Спосіб зв’язку: '+(input.contact||'—'),'','📦 Замовлення:',lines(normal),'💰 Сума: '+money(sum(normal)),'','➕ Допродажі:',lines(upsells),'💰 Сума допродажів: '+money(sum(upsells)),'','💳 Всього: '+money(input.total),'🚚 Доставка: '+(delivery||'—'),'🎁 Безкоштовна доставка: '+free].join('\n');const deliveryResponse=await fetch('https://api.telegram.org/bot'+token+'/sendMessage',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({chat_id:chatId,text}),signal:AbortSignal.timeout(5000)});if(!deliveryResponse.ok)console.warn('Telegram order notification rejected',deliveryResponse.status);}
 const tokenHash = (value: string) => crypto.createHash('sha256').update(value).digest('hex');
+const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const contactOptions = new Set(['Telegram','Viber','WhatsApp','Телефонний дзвінок']);
+function requestAddress(request: Request) {
+  const forwarded = (request.headers.get('x-forwarded-for') || '').split(',').pop()?.trim();
+  return request.headers.get('x-herbio-client-address') || request.headers.get('x-real-ip') || forwarded || 'unknown';
+}
+async function allowRequest(scope: string, key: string, limit: number, windowSeconds: number) {
+  const digest = crypto.createHmac('sha256',adminPassword || process.env.DATABASE_URL!)
+    .update(scope + ':' + key.slice(0,300)).digest('hex');
+  const bucket = Math.floor(Date.now()/1000/windowSeconds);
+  const { rows } = await db.query(
+    'INSERT INTO security_rate_limits(digest,bucket,hits,expires_at) VALUES($1,$2,1,now()+($4::int * interval \'2 seconds\')) ON CONFLICT (digest,bucket) DO UPDATE SET hits=security_rate_limits.hits+1 WHERE security_rate_limits.hits<$3 RETURNING hits',
+    [digest,bucket,limit,windowSeconds],
+  );
+  if (Math.random() < 0.01) void db.query('DELETE FROM security_rate_limits WHERE expires_at<now()').catch(()=>{});
+  return rows.length > 0;
+}
+const tooManyRequests = () => Response.json({error:'Забагато спроб. Спробуйте пізніше.'},{status:429,headers:{'retry-after':'300'}});
 const loyaltyRate = (kopecks: number) => kopecks >= 5000000 ? 5 : kopecks >= 2500000 ? 4 : kopecks >= 1000000 ? 3 : kopecks >= 500000 ? 2 : kopecks >= 100000 ? 1 : 0;
 async function currentCustomer(request: Request) {
   const token = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
@@ -224,13 +263,17 @@ Bun.serve({ port, async fetch(request) {
   }
   if (url.pathname === '/api/public/products' && request.method === 'GET') {
     const { rows } = await db.query('SELECT * FROM products WHERE active=true AND catalog_visible=true ORDER BY created_at ASC');
-    return json(rows.map(p => ({ id:p.id, slug:p.slug, name:p.name, category:p.category, short_description:p.short_description, description:p.description, format:p.format, note:p.note, price:Math.round(p.price_kopecks/100), is_hot:p.is_hot, image_url:p.image_id ? new URL('/media/' + p.image_id, url).toString() : null })));
+    return json(rows.map(p => ({ id:p.id, slug:p.slug, name:p.name, category:p.category, short_description:p.short_description, description:p.description, format:p.format, note:p.note, price:Math.round(p.price_kopecks/100), is_hot:p.is_hot, image_url:p.image_id ? 'https://herbio-app-production.up.railway.app/media/' + p.image_id : null })));
   }
   const publicPageMatch = url.pathname.match(/^\/api\/public\/pages\/([a-z-]+)$/);
   if (publicPageMatch && request.method === 'GET') {
     const { rows } = await db.query('SELECT page_key,title,content,updated_at FROM content_pages WHERE page_key=$1', [publicPageMatch[1]]);
     if (!rows[0]) return json({ error: 'Not found' }, 404);
     return json(rows[0]);
+  }
+  if (url.pathname === '/api/public/landing-slugs' && request.method === 'GET') {
+    const {rows}=await db.query("SELECT slug FROM landing_pages WHERE status='published' ORDER BY slug");
+    return json(rows.map(row=>row.slug));
   }
   const publicLandingMatch = url.pathname.match(/^\/api\/public\/landings\/([a-z0-9-]+)$/);
   if (publicLandingMatch && request.method === 'GET') {
@@ -240,9 +283,9 @@ Bun.serve({ port, async fetch(request) {
     const pixel = (await db.query('SELECT pixel_id FROM meta_integrations WHERE landing_id=$1 AND enabled=true', [landing.id])).rows[0];
     const product = landing.product_id ? (await db.query('SELECT * FROM products WHERE id=$1', [landing.product_id])).rows[0] : null;
     const upsells = landing.upsell_product_ids?.length ? (await db.query('SELECT * FROM products WHERE id = ANY($1::uuid[]) AND active=true', [landing.upsell_product_ids])).rows : [];
-    const productData = product ? { ...product, price: Math.round(product.price_kopecks/100), image_url: product.image_id ? new URL('/media/'+product.image_id,url).toString() : null } : null;
-    const upsellData = upsells.map(p => ({ ...p, price:Math.round(p.price_kopecks/100), image_url:p.image_id ? new URL('/media/'+p.image_id,url).toString() : null }));
-    return json({ landing:{...landing, offer_cards:Array.isArray(landing.offer_cards)?landing.offer_cards:[], hero_image_url:landing.hero_image_id ? new URL('/media/'+landing.hero_image_id,url).toString() : null}, product:productData, upsells:upsellData, metaPixelId:pixel?.pixel_id || null });
+    const productData = product ? { ...product, price: Math.round(product.price_kopecks/100), image_url: product.image_id ? 'https://herbio-app-production.up.railway.app/media/' + product.image_id : null } : null;
+    const upsellData = upsells.map(p => ({ ...p, price:Math.round(p.price_kopecks/100), image_url:p.image_id ? 'https://herbio-app-production.up.railway.app/media/' + p.image_id : null }));
+    return json({ landing:{...landing, offer_cards:Array.isArray(landing.offer_cards)?landing.offer_cards:[], hero_image_url:landing.hero_image_id ? 'https://herbio-app-production.up.railway.app/media/' + landing.hero_image_id : null}, product:productData, upsells:upsellData, metaPixelId:pixel?.pixel_id || null });
   }
 
   if (url.pathname === '/api/public/funnel' && request.method === 'POST') {
@@ -262,12 +305,13 @@ Bun.serve({ port, async fetch(request) {
     return new Response(null,{status:204});
   }
 
-  if (url.pathname === '/api/public/telegram/orders-webhook' && request.method === 'POST') {
-    const update:any=await request.json().catch(()=>({}));const chat=update?.message?.chat;const text=String(update?.message?.text||'');
-    if(chat&&(/^\/start\b/.test(text)||/^\/orders\b/.test(text))){await db.query('INSERT INTO telegram_order_chats(chat_id) VALUES($1) ON CONFLICT(chat_id) DO NOTHING',[String(chat.id)]);const token=process.env.TELEGRAM_ORDERS_BOT_TOKEN||'';if(token)void fetch('https://api.telegram.org/bot'+token+'/sendMessage',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({chat_id:chat.id,text:'✅ Канал замовлень HERBIO підключено. Нові замовлення надходитимуть сюди.'})}).catch(()=>{});}
-    return json({ok:true});
-  }
+  if (url.pathname === '/api/public/telegram/orders-webhook') return json({error:'Not found'},404);
   if (url.pathname === '/api/public/telegram/webhook' && request.method === 'POST') {
+    const token = process.env.TELEGRAM_BOT_TOKEN;
+    const supplied = request.headers.get('x-telegram-bot-api-secret-token') || '';
+    if (!token || !/^[0-9a-f]{64}$/.test(supplied) || !sameSecret(supplied, telegramWebhookSecret(token))) {
+      return json({error:'Forbidden'},403);
+    }
     const update:any=await request.json().catch(()=>({}));const message=update?.message;const text=String(message?.text||'');const match=text.match(/^\/start\s+login_([A-Za-z0-9_-]{20,})/);
     if(match&&message?.from){const nonce=match[1];const row=(await db.query('SELECT * FROM telegram_login_requests WHERE nonce_hash=$1 AND customer_id IS NULL AND expires_at>now()',[tokenHash(nonce)])).rows[0];if(row){const customer=await upsertTelegramCustomer(message.from);await db.query('UPDATE telegram_login_requests SET customer_id=$1 WHERE id=$2',[customer.id,row.id]);const botToken=process.env.TELEGRAM_BOT_TOKEN||'';if(botToken)fetch('https://api.telegram.org/bot'+botToken+'/sendMessage',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({chat_id:message.chat.id,text:'✅ Вхід до HERBIO підтверджено. Натисніть кнопку нижче — кабінет відкриється вже авторизованим.',reply_markup:{inline_keyboard:[[{text:'Відкрити кабінет HERBIO',url:'https://herbio.store/account?tg_login='+encodeURIComponent(nonce)}]]}})}).catch(()=>{});}}
     return json({ok:true});
@@ -287,6 +331,7 @@ Bun.serve({ port, async fetch(request) {
   if (url.pathname === '/api/public/auth/email/start' && request.method === 'POST') {
     const b:any=await request.json().catch(()=>({})); const email=String(b.email||'').trim().toLowerCase();
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({error:'Вкажіть коректний email'},400);
+    if(!await allowRequest('email-send-address',email,3,900)||!await allowRequest('email-send-ip',requestAddress(request),20,900)) return tooManyRequests();
     if(!process.env.RESEND_API_KEY || !process.env.EMAIL_FROM) return json({error:'Email-вхід ще не налаштований. Скористайтеся Telegram.'},503);
     const codeBytes=new Uint32Array(1);crypto.getRandomValues(codeBytes);const code=String(100000+(codeBytes[0]%900000));
     await db.query('UPDATE email_login_codes SET consumed_at=now() WHERE lower(email)=lower($1) AND consumed_at IS NULL',[email]);
@@ -297,6 +342,8 @@ Bun.serve({ port, async fetch(request) {
   }
   if (url.pathname === '/api/public/auth/email/verify' && request.method === 'POST') {
     const b:any=await request.json().catch(()=>({}));const email=String(b.email||'').trim().toLowerCase(),code=String(b.code||'').trim();
+    if (email.length>254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !/^\d{6}$/.test(code)) return json({error:'Перевірте адресу та код'},400);
+    if (!await allowRequest('email-verify-address',email,8,900)||!await allowRequest('email-verify-ip',requestAddress(request),50,900)) return tooManyRequests();
     const row=(await db.query('SELECT * FROM email_login_codes WHERE lower(email)=lower($1) AND code_hash=$2 AND consumed_at IS NULL AND expires_at>now() ORDER BY created_at DESC LIMIT 1',[email,tokenHash(code)])).rows[0];
     if(!row)return json({error:'Код недійсний або прострочений'},400);
     await db.query('UPDATE email_login_codes SET consumed_at=now() WHERE id=$1',[row.id]);
@@ -333,22 +380,57 @@ Bun.serve({ port, async fetch(request) {
     try{const response=await fetch('https://api.novaposhta.ua/v2.0/json/',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({apiKey,modelName:'AddressGeneral',calledMethod:'getWarehouses',methodProperties:{CityRef:cityRef,FindByString:q,Limit:'20',Page:'1'}})});const data:any=await response.json();return json((data?.data||[]).map((x:any)=>({name:x.Description||'',ref:x.Ref||''})).filter((x:any)=>x.name))}catch{return json({error:'Не вдалося знайти відділення'},502)}
   }
   if (url.pathname === '/api/public/orders' && request.method === 'POST') {
-    const b:any=await request.json().catch(()=>({}));const quantities=new Map<string,number>();for(const item of (b.items||[])){const id=String(item?.productId||'');const qty=Math.max(1,Math.min(99,Number(item?.quantity)||1));if(id)quantities.set(id,(quantities.get(id)||0)+qty)}const productIds=Array.from(quantities.keys());
-    if(!productIds.length)return json({error:'Кошик порожній'},400);
-    const {rows:products}=await db.query('SELECT id,slug,name,price_kopecks FROM products WHERE id=ANY($1::uuid[]) AND active=true',[productIds]);
+    if (Number(request.headers.get('content-length') || 0)>16000) return json({error:'Запит завеликий'},413);
+    const raw = await request.text();
+    if (raw.length>16000) return json({error:'Запит завеликий'},413);
+    let b: any;
+    try { b=JSON.parse(raw); } catch { return json({error:'Некоректний запит'},400); }
+    if (!b || b.website) return json({error:'Некоректний запит'},400);
+    const c = b.customer || {};
+    const fullName = String(c.fullName||'').trim().replace(/\s+/g,' ');
+    let phone = String(c.phone||'').replace(/[()\s+-]/g,'');
+    if (/^0\d{9}$/.test(phone)) phone='38'+phone;
+    const city = String(c.novaPoshtaCity||'').trim();
+    const branch = String(c.novaPoshtaBranch||'').trim();
+    const cityRef = String(c.novaPoshtaCityRef||'');
+    const contact = String(b.contactMethod||c.contactMethod||'');
+    if (fullName.length<3 || fullName.length>120 || !/^[\p{L}\p{M} .’ʼ'-]+$/u.test(fullName)) return json({error:'Вкажіть коректне ім’я та прізвище'},400);
+    if (!/^380\d{9}$/.test(phone)) return json({error:'Вкажіть український номер у форматі +380'},400);
+    if (!city || city.length>240 || !branch || branch.length>300 || !uuidPattern.test(cityRef)) return json({error:'Оберіть місто й відділення Нової пошти зі списку'},400);
+    if (!contactOptions.has(contact)) return json({error:'Оберіть спосіб зв’язку'},400);
+    if (!Array.isArray(b.items)||!b.items.length||b.items.length>50) return json({error:'Перевірте склад кошика'},400);
+    const quantities = new Map<string,number>();
+    for (const item of b.items) {
+      const id = String(item?.productId || '').toLowerCase();
+      const quantity = Number(item?.quantity ?? 1);
+      if (!uuidPattern.test(id)||!Number.isInteger(quantity)||quantity<1||quantity>99) return json({error:'Перевірте товари та кількість'},400);
+      const sum = (quantities.get(id)||0)+quantity;
+      if (sum>99) return json({error:'Забагато одиниць одного товару'},400);
+      quantities.set(id,sum);
+    }
+    if (!await allowRequest('order-phone',phone,5,600) || !await allowRequest('order-ip',requestAddress(request),30,600)) return tooManyRequests();
+    Object.assign(c,{fullName,phone:'+'+phone,novaPoshtaCity:city,novaPoshtaCityRef:cityRef,novaPoshtaBranch:branch,contactMethod:contact});
+    b.contactMethod = contact;
+    const productIds = Array.from(quantities.keys());
+    const {rows:products}=await db.query('SELECT id,slug,name,price_kopecks,catalog_visible FROM products WHERE id=ANY($1::uuid[]) AND active=true',[productIds]);
     if(products.length!==productIds.length)return json({error:'Один із товарів недоступний'},400);
-    let customer=await currentCustomer(request);const c=b.customer||{};
+    const landingSlug = String(b.landingSlug || '');
+    const inputSlugs = [landingSlug,...(Array.isArray(b.cartLandings)?b.cartLandings.slice(0,50):[])];
+    const slugs = Array.from(new Set(inputSlugs.filter(slug=>typeof slug==='string' && /^[a-z0-9-]{1,120}$/.test(slug)))).slice(0,5);
+    const relatedLandings = slugs.length ? (await db.query(
+      "SELECT l.id,l.slug,l.title,l.product_id,l.upsell_product_ids,l.offer_cards,m.pixel_id,m.capi_token_encrypted FROM landing_pages l LEFT JOIN meta_integrations m ON m.landing_id=l.id AND m.enabled=true WHERE l.slug=ANY($1::text[]) AND l.status='published'", [slugs],
+    )).rows : [];
+    const belongs = (landing: any, product: any) =>
+      product.id === landing.product_id || landing.upsell_product_ids?.includes(product.id) ||
+      (Array.isArray(landing.offer_cards) && landing.offer_cards.some((card: any) => card?.productSlug === product.slug));
+    if (products.some(product=>!product.catalog_visible&&!relatedLandings.some(landing=>belongs(landing,product)))) {
+      return json({error:'Акційний товар доступний за посиланням на відповідну пропозицію'},400);
+    }
+    const linkedLanding = relatedLandings.find(landing=>landing.slug===landingSlug&&products.some(product=>belongs(landing,product))) || null;
+    let customer=await currentCustomer(request);
     if(customer) customer=(await db.query("UPDATE customers SET name=COALESCE(NULLIF($1,''),name),phone=COALESCE(NULLIF($2,''),phone),nova_poshta_city=COALESCE(NULLIF($3,''),nova_poshta_city),nova_poshta_city_ref=COALESCE(NULLIF($4,''),nova_poshta_city_ref),nova_poshta_branch=COALESCE(NULLIF($5,''),nova_poshta_branch),updated_at=now() WHERE id=$6 RETURNING *",[String(c.fullName||''),String(c.phone||''),String(c.novaPoshtaCity||''),String(c.novaPoshtaCityRef||''),String(c.novaPoshtaBranch||''),customer.id])).rows[0];
     else customer=(await db.query('INSERT INTO customers(name,phone,nova_poshta_city,nova_poshta_city_ref,nova_poshta_branch,updated_at) VALUES($1,$2,$3,$4,$5,now()) RETURNING *',[String(c.fullName||''),String(c.phone||''),String(c.novaPoshtaCity||''),String(c.novaPoshtaCityRef||''),String(c.novaPoshtaBranch||'')])).rows[0];
     const total=products.reduce((sum,p)=>sum+Number(p.price_kopecks)*(quantities.get(p.id)||1),0);const profile=await customerSummary(customer.id);const publicId='HB-'+crypto.randomUUID().slice(0,8).toUpperCase();
-    const landingSlug = String(b.landingSlug || '');
-    const landing = /^[a-z0-9-]{1,120}$/.test(landingSlug) ? (await db.query(
-      "SELECT l.id,l.title,l.product_id,l.upsell_product_ids,l.offer_cards,m.pixel_id,m.capi_token_encrypted FROM landing_pages l LEFT JOIN meta_integrations m ON m.landing_id=l.id AND m.enabled=true WHERE l.slug=$1 AND l.status='published'", [landingSlug],
-    )).rows[0] : null;
-    const linkedLanding = landing && products.some(product =>
-      product.id === landing.product_id || landing.upsell_product_ids?.includes(product.id) ||
-      (Array.isArray(landing.offer_cards) && landing.offer_cards.some((card: any) => card?.productSlug === product.slug))
-    ) ? landing : null;
     const metaEventId = crypto.randomUUID();
     const order=(await db.query("INSERT INTO orders(public_id,customer_id,source,total_kopecks,meta_event_id,full_name,phone,nova_poshta_branch,contact_method,loyalty_rate,landing_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id,public_id",[publicId,customer.id,b.telegramInitData?'telegram':'web',total,metaEventId,String(c.fullName||''),String(c.phone||''),String(c.novaPoshtaBranch||''),String(c.contactMethod||''),profile?.loyaltyRate||0,linkedLanding?.id || null])).rows[0];
     for(const p of products) await db.query('INSERT INTO order_items(order_id,product_id,quantity,unit_price_kopecks) VALUES($1,$2,$3,$4)',[order.id,p.id,quantities.get(p.id)||1,p.price_kopecks]);
@@ -366,7 +448,7 @@ Bun.serve({ port, async fetch(request) {
     const contents = products.map(product => ({
       id: product.id, quantity: quantities.get(product.id) || 1, item_price: Number(product.price_kopecks) / 100,
     }));
-    const purchase = linkedLanding?.pixel_id ? {
+    const purchase = b.marketingConsent === true && linkedLanding?.pixel_id ? {
       currency: 'UAH', value: total / 100, order_id: order.public_id,
       content_type: 'product', content_ids: contents.map(item => item.id), contents,
       num_items: contents.reduce((count, item) => count + item.quantity, 0),
