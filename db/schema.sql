@@ -214,3 +214,7 @@ CREATE TABLE IF NOT EXISTS security_rate_limits (
   PRIMARY KEY(digest,bucket)
 );
 CREATE INDEX IF NOT EXISTS security_rate_limits_expiry ON security_rate_limits(expires_at);
+
+INSERT INTO content_pages(page_key,title,content)
+VALUES ('terms','Порядок замовлення','{"eyebrow":"HERBIO","headline":"Порядок оформлення замовлення","lead":""}'::jsonb)
+ON CONFLICT (page_key) DO NOTHING;
