@@ -205,3 +205,12 @@ CREATE TABLE IF NOT EXISTS landing_funnel_sessions (
   PRIMARY KEY (landing_id, visit_id)
 );
 CREATE INDEX IF NOT EXISTS landing_funnel_started_at_idx ON landing_funnel_sessions(started_at);
+
+CREATE TABLE IF NOT EXISTS security_rate_limits (
+  digest TEXT NOT NULL,
+  bucket BIGINT NOT NULL,
+  hits INTEGER NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY(digest,bucket)
+);
+CREATE INDEX IF NOT EXISTS security_rate_limits_expiry ON security_rate_limits(expires_at);
