@@ -218,3 +218,14 @@ CREATE INDEX IF NOT EXISTS security_rate_limits_expiry ON security_rate_limits(e
 INSERT INTO content_pages(page_key,title,content)
 VALUES ('terms','Порядок замовлення','{"eyebrow":"HERBIO","headline":"Порядок оформлення замовлення","lead":""}'::jsonb)
 ON CONFLICT (page_key) DO NOTHING;
+
+ALTER TABLE products ADD COLUMN IF NOT EXISTS variants JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE order_items ADD COLUMN IF NOT EXISTS variant_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE order_items ADD COLUMN IF NOT EXISTS variant_label TEXT NOT NULL DEFAULT '';
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'order_items'::regclass AND contype = 'p' AND pg_get_constraintdef(oid) = 'PRIMARY KEY (order_id, product_id)') THEN
+    ALTER TABLE order_items DROP CONSTRAINT order_items_pkey, ADD PRIMARY KEY (order_id, product_id, variant_id);
+  END IF;
+END;
+$$;
