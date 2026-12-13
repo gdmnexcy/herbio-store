@@ -35,12 +35,12 @@ const adminPage = html('Адмінка', `
   <section class="hero compact"><p class="eyebrow">ЄДИНА CMS</p><h1>Керуйте магазином і рекламою.</h1><p class="muted">Товари, сторінки сайту й окремі рекламні лендинги — без редагування коду.</p></section>
   <nav class="tabs"><button data-tab="products" class="active">Товари</button><button data-tab="landings">Лендинги</button><button data-tab="pages">Сторінки сайту</button><button data-tab="funnel">Воронка</button></nav>
   <section class="toolbar"><button class="button" id="create">+ Додати товар</button><span id="notice" class="muted"></span></section>
-  <section class="panel" id="editor" hidden></section><section class="products" id="items"><p class="muted">Завантаження…</p></section>
+  <section class="panel" id="editor" style="scroll-margin-top:16px" hidden></section><section class="products" id="items"><p class="muted">Завантаження…</p></section>
 </main>
 <style>
 .funnel-scroll{overflow:auto}.funnel-table{border-collapse:collapse;width:100%;min-width:680px;font-variant-numeric:tabular-nums}.funnel-table th,.funnel-table td{padding:12px;text-align:left;border-bottom:1px solid var(--l)}.funnel-table small{display:block;color:#587062}.funnel-period{max-width:240px}.tabs{flex-wrap:wrap}.compact{padding-bottom:16px}.tabs{display:flex;gap:8px;border-bottom:1px solid var(--l);padding-bottom:14px}.tabs button,.secondary,.danger{border:1px solid var(--f);background:#fff;color:var(--f);padding:10px 14px;border-radius:7px;font-weight:700;cursor:pointer}.tabs button.active{background:var(--f);color:#fff}.toolbar{display:flex;gap:16px;align-items:center;margin:18px 0}.products{display:grid;gap:14px}.product{background:#fff;border:1px solid var(--l);padding:20px;border-radius:12px}.product-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.product h2{margin:0;font-size:22px}.product p{margin:7px 0}.tag{padding:5px 9px;border-radius:999px;background:#e6efe1;font-size:12px;font-weight:700}.tag.off{background:#eee;color:#666}.actions{display:flex;gap:10px;align-items:center;margin-top:14px;flex-wrap:wrap}.danger{border-color:#a13a33;color:#a13a33}.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.form-grid .wide{grid-column:1/-1}input,textarea,select{width:100%;padding:12px;border:1px solid var(--l);border-radius:7px;font:inherit}textarea{min-height:88px}.check{display:flex;gap:8px;align-items:center}.check input{width:auto}@media(max-width:600px){.form-grid{grid-template-columns:1fr}.product-head{flex-direction:column}.tabs{overflow:auto}}
 </style>
-<script src="/admin.js" defer></script>`);
+<script src="/admin.js?v=edit-panel" defer></script>`);
 
 const adminSession = adminPassword ? crypto.createHash('sha256').update(adminPassword).digest('hex') : '';
 const sameSecret = (left: string, right: string) => {
@@ -49,10 +49,10 @@ const sameSecret = (left: string, right: string) => {
 };
 const adminClient = String.raw`window.addEventListener('error',function(event){console.error('HERBIO Admin error',event.error||event.message)});window.addEventListener('unhandledrejection',function(event){console.error('HERBIO Admin request error',event.reason)});
 
-const items=document.getElementById('items'),editor=document.getElementById('editor'),notice=document.getElementById('notice'),create=document.getElementById('create');let tab='products',cache=[];
+const items=document.getElementById('items'),editor=document.getElementById('editor'),notice=document.getElementById('notice'),create=document.getElementById('create');let tab='products',cache=[],loadVersion=0;
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));const money=v=>new Intl.NumberFormat('uk-UA',{style:'currency',currency:'UAH',maximumFractionDigits:0}).format(Number(v)/100);
 async function api(path,opt={}){const r=await fetch(path,{credentials:'same-origin',headers:{'content-type':'application/json'},...opt});const d=await r.json().catch(()=>null);if(!r.ok||!d)throw Error(d?.error||'Не вдалося виконати запит ('+r.status+'). Спробуйте ще раз.');return d}function msg(t,b=false){notice.textContent=t;notice.style.color=b?'#a13a33':'#1f4d36';setTimeout(()=>notice.textContent='',5000)}function cancel(){editor.hidden=true}
-function productForm(p={active:true,catalog_visible:true}){editor.hidden=false;editor.innerHTML='<p class="eyebrow">'+(p.id?'РЕДАГУВАННЯ ТОВАРУ':'НОВИЙ ТОВАР')+'</p><h2>'+ (p.id?'Змінити товар':'Додати товар')+'</h2><form id="form" class="form-grid"><input name="name" required placeholder="Назва" value="'+esc(p.name)+'"><input name="category" placeholder="Категорія" value="'+esc(p.category)+'"><input name="price" required type="number" min="0" step="0.01" placeholder="Базова ціна, ₴" value="'+(p.price_kopecks?p.price_kopecks/100:'')+'"><input name="format" placeholder="Формат" value="'+esc(p.format)+'"><label class="wide">Фасовки та ціни <textarea name="variants" placeholder="100 г | 449">'+esc((p.variants||[]).map(v=>v.grams+' | '+v.price).join('\n'))+'</textarea><small>Кожна фасовка з нового рядка, наприклад «100 г | 449». Перша фасовка обрана за замовчуванням. Для товару з однією фасовкою можна залишити це поле порожнім.</small></label><textarea class="wide" name="shortDescription" placeholder="Короткий опис">'+esc(p.short_description)+'</textarea><textarea class="wide" name="description" placeholder="Повний опис">'+esc(p.description)+'</textarea><input class="wide" name="note" placeholder="Примітка" value="'+esc(p.note)+'"><label class="wide">Фото товару <input name="image" type="file" accept="image/png,image/jpeg,image/webp"></label><label class="check wide"><input name="isHot" type="checkbox" '+(p.is_hot?'checked':'')+'> HOT · показувати в топ-3 на головній</label><label class="check wide"><input name="active" type="checkbox" '+(p.active?'checked':'')+'> Товар активний для замовлень</label><label class="check wide"><input name="catalogVisible" type="checkbox" '+(p.catalog_visible!==false?'checked':'')+'> Показувати у каталозі та на головній</label><div class="wide actions"><button class="button">Зберегти</button><button class="secondary" type="button" id="cancel">Скасувати</button></div></form>';document.getElementById('cancel').onclick=cancel;document.getElementById('form').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),body={name:f.get('name'),category:f.get('category'),price:Number(f.get('price')),format:f.get('format'),shortDescription:f.get('shortDescription'),description:f.get('description'),note:f.get('note'),variants:f.get('variants'),active:f.get('active')==='on',catalogVisible:f.get('catalogVisible')==='on',isHot:f.get('isHot')==='on'};const file=f.get('image');try{if(file&&file.name){const fd=new FormData();fd.append('file',file);const up=await fetch('/api/admin/media',{method:'POST',body:fd});const media=await up.json();if(!up.ok)throw Error(media.error||'Не вдалося завантажити фото');body.imageId=media.id}await api(p.id?'/api/admin/products/'+p.id:'/api/admin/products',{method:p.id?'PATCH':'POST',body:JSON.stringify(body)});cancel();msg('Товар збережено');load()}catch(e){msg(e.message,true)}}}
+function productForm(p={active:true,catalog_visible:true}){editor.hidden=false;editor.innerHTML='<p class="eyebrow">'+(p.id?'РЕДАГУВАННЯ ТОВАРУ':'НОВИЙ ТОВАР')+'</p><h2>'+ (p.id?'Змінити товар':'Додати товар')+'</h2><form id="form" class="form-grid"><input name="name" required placeholder="Назва" value="'+esc(p.name)+'"><input name="category" placeholder="Категорія" value="'+esc(p.category)+'"><input name="price" required type="number" min="0" step="0.01" placeholder="Базова ціна, ₴" value="'+(p.price_kopecks==null?'':p.price_kopecks/100)+'"><input name="format" placeholder="Формат" value="'+esc(p.format)+'"><label class="wide">Фасовки та ціни <textarea name="variants" placeholder="100 г | 449">'+esc((Array.isArray(p.variants)?p.variants:[]).map(v=>v.grams+' | '+v.price).join('\n'))+'</textarea><small>Кожна фасовка з нового рядка, наприклад «100 г | 449». Перша фасовка обрана за замовчуванням. Для товару з однією фасовкою можна залишити це поле порожнім.</small></label><textarea class="wide" name="shortDescription" placeholder="Короткий опис">'+esc(p.short_description)+'</textarea><textarea class="wide" name="description" placeholder="Повний опис">'+esc(p.description)+'</textarea><input class="wide" name="note" placeholder="Примітка" value="'+esc(p.note)+'"><label class="wide">Фото товару <input name="image" type="file" accept="image/png,image/jpeg,image/webp"></label><label class="check wide"><input name="isHot" type="checkbox" '+(p.is_hot?'checked':'')+'> HOT · показувати в топ-3 на головній</label><label class="check wide"><input name="active" type="checkbox" '+(p.active?'checked':'')+'> Товар активний для замовлень</label><label class="check wide"><input name="catalogVisible" type="checkbox" '+(p.catalog_visible!==false?'checked':'')+'> Показувати у каталозі та на головній</label><div class="wide actions"><button class="button">Зберегти</button><button class="secondary" type="button" id="cancel">Скасувати</button></div></form>';document.getElementById('cancel').onclick=cancel;document.getElementById('form').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),body={name:f.get('name'),category:f.get('category'),price:Number(f.get('price')),format:f.get('format'),shortDescription:f.get('shortDescription'),description:f.get('description'),note:f.get('note'),variants:f.get('variants'),active:f.get('active')==='on',catalogVisible:f.get('catalogVisible')==='on',isHot:f.get('isHot')==='on'};const file=f.get('image');try{if(file&&file.name){const fd=new FormData();fd.append('file',file);const up=await fetch('/api/admin/media',{method:'POST',body:fd});const media=await up.json();if(!up.ok)throw Error(media.error||'Не вдалося завантажити фото');body.imageId=media.id}await api(p.id?'/api/admin/products/'+p.id:'/api/admin/products',{method:p.id?'PATCH':'POST',body:JSON.stringify(body)});cancel();msg('Товар збережено');load()}catch(e){msg(e.message,true)}}}
 function landingForm(l={status:'draft',upsell_product_ids:[]}){editor.hidden=false;const opts=cache.products.map(p=>'<option value="'+p.id+'" '+(p.id===l.product_id?'selected':'')+'>'+esc(p.name)+'</option>').join('');const ups=cache.products.filter(p=>p.id!==l.product_id).map(p=>'<option value="'+p.id+'" '+((l.upsell_product_ids||[]).includes(p.id)?'selected':'')+'>'+esc(p.name)+'</option>').join('');editor.innerHTML='<p class="eyebrow">'+(l.id?'РЕДАГУВАННЯ ЛЕНДИНГУ':'НОВИЙ ЛЕНДИНГ')+'</p><h2>'+ (l.id?'Змінити рекламну сторінку':'Створити лендинг')+'</h2><form id="form" class="form-grid"><input name="slug" required placeholder="URL: spirulina" value="'+esc(l.slug)+'"><select name="productId"><option value="">Без товару</option>'+opts+'</select><input name="title" required placeholder="Назва в адмінці" value="'+esc(l.title)+'"><select name="status"><option value="draft" '+(l.status==='draft'?'selected':'')+'>Чернетка</option><option value="published" '+(l.status==='published'?'selected':'')+'>Опубліковано</option></select><input class="wide" name="heroTitle" required placeholder="Головний заголовок" value="'+esc(l.hero_title)+'"><div class="wide"><button class="secondary" type="button" data-page-heading>Підзаголовок</button><small> Виділіть рядок або поставте в нього курсор.</small><textarea name="heroText" placeholder="Текст під заголовком">'+esc(l.hero_text)+'</textarea></div><small class="wide">Форматування: <b>**жирний текст**</b> · <i>*курсив*</i> · новий абзац — порожній рядок.</small><label class="wide">Фото обкладинки лендингу <input name="heroImage" type="file" accept="image/png,image/jpeg,image/webp"></label><input name="ctaLabel" placeholder="Текст кнопки покупки" value="'+esc(l.cta_label||'Купити')+'"><input name="catalogCtaLabel" placeholder="Текст кнопки каталогу" value="'+esc(l.catalog_cta_label||'Переглянути каталог')+'"><label class="wide">Допродажі: оберіть до 3 товарів <select name="upsells" multiple size="4">'+ups+'</select></label><label class="wide">Оффери на лендингу <textarea name="offerCards" placeholder="Бейдж | Заголовок | Опис | Стара ціна | Акційна ціна | Текст кнопки | slug товару"></textarea><small>Один рядок — одна картка. Приклад: Вигідний набір | GREEN DUO | Спіруліна + хлорела | 1748 | 1499 | Купити набір | spirulina</small></label><input name="b1t" placeholder="Блок 1 — заголовок" value="'+esc(l.benefit_1_title)+'"><textarea name="b1x" placeholder="Блок 1 — текст">'+esc(l.benefit_1_text)+'</textarea><input name="b2t" placeholder="Блок 2 — заголовок" value="'+esc(l.benefit_2_title)+'"><textarea name="b2x" placeholder="Блок 2 — текст">'+esc(l.benefit_2_text)+'</textarea><input name="b3t" placeholder="Блок 3 — заголовок" value="'+esc(l.benefit_3_title)+'"><textarea name="b3x" placeholder="Блок 3 — текст">'+esc(l.benefit_3_text)+'</textarea><input class="wide" name="metaTitle" placeholder="Meta title" value="'+esc(l.meta_title)+'"><textarea class="wide" name="metaDescription" placeholder="Meta description">'+esc(l.meta_description)+'</textarea><div class="wide actions"><button class="button">Зберегти</button><button class="secondary" type="button" id="cancel">Скасувати</button></div></form>';bindPageHeading(editor);document.querySelector('[name="offerCards"]').value=(Array.isArray(l.offer_cards)?l.offer_cards:[]).filter(x=>x&&typeof x==='object').map(x=>[x.badge,x.title,x.text,x.oldPrice,x.price,x.cta,x.productSlug].join(' | ')).join('\n');document.getElementById('cancel').onclick=cancel;document.getElementById('form').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),body=Object.fromEntries(f);body.status=f.get('status')==='published'?'published':'draft';body.upsellProductIds=f.getAll('upsells').slice(0,3);body.benefit1Title=f.get('b1t');body.benefit1Text=f.get('b1x');body.benefit2Title=f.get('b2t');body.benefit2Text=f.get('b2x');body.benefit3Title=f.get('b3t');body.benefit3Text=f.get('b3x');body.offerCards=String(f.get('offerCards')||'').split(/\n+/).map(function(line){const a=line.split('|').map(function(v){return v.trim()});return {badge:a[0]||'',title:a[1]||'',text:a[2]||'',oldPrice:a[3]||'',price:a[4]||'',cta:a[5]||'Купити',productSlug:a[6]||''}}).filter(function(x){return x.title});const file=f.get('heroImage');try{if(file&&file.name){const fd=new FormData();fd.append('file',file);const up=await fetch('/api/admin/media',{method:'POST',body:fd});const media=await up.json();if(!up.ok)throw Error(media.error||'Не вдалося завантажити фото');body.heroImageId=media.id}const saved=await api(l.id?'/api/admin/landings/'+l.id:'/api/admin/landings',{method:l.id?'PATCH':'POST',body:JSON.stringify(body)});cancel();msg(saved.status==='published'?'Лендинг опубліковано: herbio.store/l/'+saved.slug:'Чернетку лендингу збережено');load()}catch(e){msg(e.message,true)}};if(l.id)appendLandingMetaForm(l)}
 function appendLandingMetaForm(landing) {
   const panel = document.createElement('section');
@@ -103,11 +103,11 @@ function bindPageHeading(panel) {
 function pageForm(p){editor.hidden=false;const c=p.content||{};editor.innerHTML='<p class="eyebrow">СТОРІНКА САЙТУ</p><h2>'+esc(p.title)+'</h2><form id="form" class="form-grid"><input class="wide" name="title" required placeholder="Назва сторінки" value="'+esc(p.title)+'"><input name="eyebrow" placeholder="Надзаголовок" value="'+esc(c.eyebrow)+'"><input name="headline" placeholder="Заголовок" value="'+esc(c.headline)+'"><div class="wide"><button class="secondary" type="button" data-page-heading>Підзаголовок</button><small> Виділіть рядок або поставте в нього курсор.</small><textarea class="wide" name="lead" placeholder="Основний текст">'+esc(c.lead)+'</textarea></div><input class="wide" name="cta" placeholder="Текст кнопки (за потреби)" value="'+esc(c.cta)+'"><div class="wide actions"><button class="button">Зберегти тексти</button><button class="secondary" type="button" id="cancel">Скасувати</button></div></form>';document.getElementById('cancel').onclick=cancel;bindPageHeading(editor);document.getElementById('form').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget);try{await api('/api/admin/pages/'+p.page_key,{method:'PATCH',body:JSON.stringify({title:f.get('title'),content:{eyebrow:f.get('eyebrow'),headline:f.get('headline'),lead:f.get('lead'),cta:f.get('cta')}})});cancel();msg('Тексти сторінки збережено');load()}catch(e){msg(e.message,true)}}}
 function card(x,type){if(type==='products')return '<article class="product"><div class="product-head"><div><p class="eyebrow">'+esc(x.category||'HERBIO')+'</p><h2>'+esc(x.name)+'</h2><p>'+esc(x.short_description||x.description||'Без опису')+'</p><strong>'+money(x.price_kopecks)+'</strong></div><span class="tag '+(x.active?'':'off')+'">'+(x.active?'Активний':'Вимкнений')+'</span><span class="tag '+(x.catalog_visible!==false?'':'off')+'">'+(x.catalog_visible!==false?'У каталозі':'Лише лендинги')+'</span>'+(x.is_hot?'<span class="tag">HOT</span>':'')+'</div><div class="actions"><button class="secondary" data-edit="'+x.id+'">Редагувати</button><button class="secondary" data-toggle="'+x.id+'">'+(x.active?'Сховати':'Показати')+'</button><button class="danger" data-delete="'+x.id+'">Видалити</button></div></article>';if(type==='landings')return '<article class="product"><p class="eyebrow">'+(x.status==='published'?'ОПУБЛІКОВАНО':'ЧЕРНЕТКА')+'</p><h2>'+esc(x.title)+'</h2><p>URL: /l/'+esc(x.slug)+' · Товар: '+esc(x.product_name||'не обрано')+'</p><div class="actions"><button class="secondary" data-edit="'+x.id+'">Редагувати</button>' +(x.status==='published'?'<a class="secondary" href="/l/'+esc(x.slug)+'" target="_blank">Відкрити</a>':'')+'</div></article>';return '<article class="product"><p class="eyebrow">СТОРІНКА</p><h2>'+esc(x.title)+'</h2><p>'+esc(x.content?.headline||'')+'</p><div class="actions"><button class="secondary" data-edit="'+x.page_key+'">Редагувати тексти</button></div></article>'}
 let funnelDays = 30;
-async function loadFunnel() {
+async function loadFunnel(version) {
   create.hidden = true;
   items.textContent = 'Завантаження…';
   const rows = await api('/api/admin/funnel?days='+funnelDays, {cache:'no-store'});
-  if (tab !== 'funnel') return;
+  if (version !== loadVersion) return;
   const fmt = new Intl.NumberFormat('uk-UA',{maximumFractionDigits:1});
   const step = (count, previous) => {
     const drop = previous && previous > count ? '<small>Відсів: '+fmt.format((previous-count)*100/previous)+'%</small>' : '';
@@ -124,8 +124,88 @@ async function loadFunnel() {
   select.value = String(funnelDays);
   select.onchange = () => { funnelDays = Number(select.value); load(); };
 }
-async function load(){cancel();create.hidden=false;try{if(tab==='funnel'){await loadFunnel();return}if(tab==='products'){cache=await api('/api/admin/products');create.textContent='+ Додати товар'}else if(tab==='landings'){const [ls,ps]=await Promise.all([api('/api/admin/landings'),api('/api/admin/products')]);cache={list:ls,products:ps};create.textContent='+ Створити лендинг'}else{cache=await api('/api/admin/pages');create.textContent='Редагуйте картки нижче'}items.innerHTML=(tab==='products'?cache:tab==='landings'?cache.list:cache).map(x=>card(x,tab)).join('')||'<p class="muted">Поки що порожньо.</p>';document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{const list=tab==='products'?cache:tab==='landings'?cache.list:cache;const key=tab==='pages'?'page_key':'id';const x=list.find(q=>q[key]===b.dataset.edit);if(tab==='products')productForm(x);else if(tab==='landings')landingForm(x);else pageForm(x)});document.querySelectorAll('[data-toggle]').forEach(b=>{b.onclick=async()=>{const p=cache.find(q=>q.id===b.dataset.toggle);try{await api('/api/admin/products/'+p.id,{method:'PATCH',body:JSON.stringify({active:!p.active})});msg(p.active?'Товар приховано':'Товар показано');load()}catch(e){msg(e.message,true)}}});document.querySelectorAll('[data-delete]').forEach(b=>b.onclick=async()=>{const p=cache.find(q=>q.id===b.dataset.delete);if(!confirm('Видалити «'+p.name+'» назавжди?'))return;try{await api('/api/admin/products/'+p.id,{method:'DELETE'});msg('Товар видалено');load()}catch(e){msg(e.message,true)}})}catch(e){items.innerHTML='<p class="muted">Не вдалося завантажити дані.</p>';msg(e.message,true)}}
-create.onclick=()=>{if(tab==='products')productForm();else if(tab==='landings')landingForm()};document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;document.querySelectorAll('[data-tab]').forEach(q=>q.classList.toggle('active',q===b));load()});load();
+function revealEditor() {
+  const heading = editor.querySelector('h2');
+  if (heading) {
+    heading.tabIndex = -1;
+    heading.focus({preventScroll:true});
+  }
+  editor.scrollIntoView({block:'start'});
+}
+
+function currentList() {
+  return tab === 'landings' ? cache.list : cache;
+}
+
+items.addEventListener('click', async event => {
+  const button = event.target.closest('button[data-edit], button[data-toggle], button[data-delete]');
+  if (!button || !items.contains(button)) return;
+  const {edit, toggle, delete: remove} = button.dataset;
+  const entry = currentList().find(row => row[tab === 'pages' ? 'page_key' : 'id'] === (edit ?? toggle ?? remove));
+  if (!entry) return;
+  try {
+    if (edit !== undefined) {
+      if (tab === 'products') productForm(entry);
+      else if (tab === 'landings') landingForm(entry);
+      else pageForm(entry);
+      revealEditor();
+      return;
+    }
+    if (remove !== undefined && !confirm('Видалити «'+entry.name+'» назавжди?')) return;
+    const version = loadVersion;
+    button.disabled = true;
+    const path = '/api/admin/products/'+entry.id;
+    if (remove !== undefined) {
+      await api(path,{method:'DELETE'});
+      msg('Товар видалено');
+    } else {
+      await api(path,{method:'PATCH',body:JSON.stringify({active:!entry.active})});
+      msg(entry.active?'Товар приховано':'Товар показано');
+    }
+    if (version === loadVersion) await load({keepEditor:true});
+  } catch (error) {
+    msg(error.message,true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+async function load({keepEditor=false} = {}) {
+  const version = ++loadVersion;
+  const section = tab;
+  if (!keepEditor) cancel();
+  create.hidden = section === 'funnel';
+  create.disabled = true;
+  items.textContent = 'Завантаження…';
+  try {
+    if (section === 'funnel') {
+      await loadFunnel(version);
+      return;
+    }
+    let result;
+    if (section === 'landings') {
+      const [list, products] = await Promise.all([api('/api/admin/landings'),api('/api/admin/products')]);
+      result = {list,products};
+    } else {
+      result = await api('/api/admin/'+section);
+    }
+    if (version !== loadVersion) return;
+    cache = result;
+    create.textContent = section === 'products' ? '+ Додати товар' : section === 'landings' ? '+ Створити лендинг' : 'Редагуйте картки нижче';
+    create.disabled = section === 'pages';
+    items.innerHTML = currentList().map(entry=>card(entry,section)).join('') || '<p class="muted">Поки що порожньо.</p>';
+  } catch (error) {
+    if (version !== loadVersion) return;
+    items.innerHTML = '<p class="muted">Не вдалося завантажити дані.</p>';
+    msg(error.message,true);
+  }
+}
+create.onclick=()=>{
+  if (tab === 'products') productForm();
+  else if (tab === 'landings') landingForm();
+  else return;
+  revealEditor();
+};document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;document.querySelectorAll('[data-tab]').forEach(q=>q.classList.toggle('active',q===b));load()});load();
 `;
 
 const requireAdmin = (request: Request) => {
