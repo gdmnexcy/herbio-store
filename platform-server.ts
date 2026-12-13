@@ -223,8 +223,8 @@ const landingMarkup = (landing: any, product: any, pixelId?: string) => html(lan
 let googleTokenCache:{token:string,expiresAt:number}|null=null;
 const b64url=(value:string|Buffer)=>Buffer.from(value).toString('base64url');
 async function googleAccessToken(){if(googleTokenCache&&googleTokenCache.expiresAt>Date.now()+60000)return googleTokenCache.token;const raw=process.env.GOOGLE_SERVICE_ACCOUNT_JSON||'';if(!raw)throw new Error('Google Sheets не налаштовано');const key=JSON.parse(raw);const now=Math.floor(Date.now()/1000);const claim={iss:key.client_email,scope:'https://www.googleapis.com/auth/spreadsheets',aud:'https://oauth2.googleapis.com/token',iat:now,exp:now+3600};const unsigned=b64url(JSON.stringify({alg:'RS256',typ:'JWT'}))+'.'+b64url(JSON.stringify(claim));const signer=crypto.createSign('RSA-SHA256');signer.update(unsigned);signer.end();const assertion=unsigned+'.'+signer.sign(key.private_key).toString('base64url');const response=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'urn:ietf:params:oauth:grant-type:jwt-bearer',assertion})});const data:any=await response.json();if(!response.ok)throw new Error(data.error_description||'Не вдалося авторизувати Google Sheets');googleTokenCache={token:data.access_token,expiresAt:Date.now()+Math.max(60,Number(data.expires_in||3600)-60)*1000};return googleTokenCache.token}
-async function appendOrderToSheet(input:{publicId:string;customer:any;city:string;branch:string;contact:string;source:string;landing:string;items:any[];total:number;createdAt:Date}){const sheetId=process.env.GOOGLE_SHEETS_SPREADSHEET_ID||'';if(!sheetId)return;const token=await googleAccessToken();const when=input.createdAt.toLocaleString('uk-UA',{timeZone:'Europe/Kyiv',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});const [date,time]=when.split(', ');const normal=input.items.filter((x:any)=>!x.isUpsell),upsells=input.items.filter((x:any)=>x.isUpsell);const format=(list:any[])=>list.map((x:any)=>x.name+' × '+x.quantity).join('; ');const itemText=format(normal),upsellText=format(upsells);const row=[date||'',time||'',input.publicId,input.customer.fullName||'',input.customer.phone||'',(input.city?input.city+', ':'')+input.branch,input.contact,input.source,input.landing||'',itemText,'',upsellText,String(input.items.reduce((sum:number,x:any)=>sum+x.quantity,0)),String(Math.round(input.total/100)),input.total>=200000?'Так':'Ні','new'];const response=await fetch('https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(sheetId)+'/values/'+encodeURIComponent('Лист1!A:P')+':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS',{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({values:[row]})});if(!response.ok)throw new Error('Google Sheets повернув '+response.status)}
-async function sendOrderToTelegram(input:{publicId:string;customer:any;city:string;branch:string;contact:string;items:any[];total:number}){const token=process.env.TELEGRAM_ORDERS_BOT_TOKEN||'';if(!token)return;const chatId=(process.env.TELEGRAM_ORDERS_CHAT_ID||'').trim();if(!/^-?\d{1,20}$/.test(chatId))return;const normal=input.items.filter((x:any)=>!x.isUpsell),upsells=input.items.filter((x:any)=>x.isUpsell);const lines=(list:any[])=>list.length?list.map((x:any)=>'• '+x.name+' × '+x.quantity).join('\n'):'—';const sum=(list:any[])=>list.reduce((n:number,x:any)=>n+Number(x.amount||0),0);const delivery=input.city?(input.city+', '+input.branch):input.branch;const free=input.total>=200000?'✅ Так':'❌ Ні';const money=(n:number)=>Math.round(n/100).toLocaleString('uk-UA')+' ₴';const text=['🛍 Нове замовлення '+input.publicId,'','👤 ФІО: '+(input.customer.fullName||'—'),'📞 Номер: '+(input.customer.phone||'—'),'💬 Спосіб зв’язку: '+(input.contact||'—'),'','📦 Замовлення:',lines(normal),'💰 Сума: '+money(sum(normal)),'','➕ Допродажі:',lines(upsells),'💰 Сума допродажів: '+money(sum(upsells)),'','💳 Всього: '+money(input.total),'🚚 Доставка: '+(delivery||'—'),'🎁 Безкоштовна доставка: '+free].join('\n');const deliveryResponse=await fetch('https://api.telegram.org/bot'+token+'/sendMessage',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({chat_id:chatId,text}),signal:AbortSignal.timeout(5000)});if(!deliveryResponse.ok)console.warn('Telegram order notification rejected',deliveryResponse.status);}
+async function appendOrderToSheet(input:{publicId:string;customer:any;city:string;branch:string;contact:string;source:string;landing:string;items:any[];total:number;discount:number;createdAt:Date}){const sheetId=process.env.GOOGLE_SHEETS_SPREADSHEET_ID||'';if(!sheetId)return;const token=await googleAccessToken();const when=input.createdAt.toLocaleString('uk-UA',{timeZone:'Europe/Kyiv',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});const [date,time]=when.split(', ');const normal=input.items.filter((x:any)=>!x.isUpsell),upsells=input.items.filter((x:any)=>x.isUpsell);const format=(list:any[])=>list.map((x:any)=>x.name+' × '+x.quantity).join('; ');const itemText=format(normal),upsellText=format(upsells);const row=[date||'',time||'',input.publicId,input.customer.fullName||'',input.customer.phone||'',(input.city?input.city+', ':'')+input.branch,input.contact,input.source,input.landing||'',itemText,'',upsellText,String(input.items.reduce((sum:number,x:any)=>sum+x.quantity,0)),String(input.total/100),input.total>=200000?'Так':'Ні','new',input.discount ? 'Instagram −10%: '+(input.discount/100)+' ₴' : ''];const response=await fetch('https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(sheetId)+'/values/'+encodeURIComponent('Лист1!A:Q')+':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS',{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({values:[row]})});if(!response.ok)throw new Error('Google Sheets повернув '+response.status)}
+async function sendOrderToTelegram(input:{publicId:string;customer:any;city:string;branch:string;contact:string;items:any[];total:number;discount:number}){const token=process.env.TELEGRAM_ORDERS_BOT_TOKEN||'';if(!token)return;const chatId=(process.env.TELEGRAM_ORDERS_CHAT_ID||'').trim();if(!/^-?\d{1,20}$/.test(chatId))return;const normal=input.items.filter((x:any)=>!x.isUpsell),upsells=input.items.filter((x:any)=>x.isUpsell);const lines=(list:any[])=>list.length?list.map((x:any)=>'• '+x.name+' × '+x.quantity).join('\n'):'—';const sum=(list:any[])=>list.reduce((n:number,x:any)=>n+Number(x.amount||0),0);const delivery=input.city?(input.city+', '+input.branch):input.branch;const free=input.total>=200000?'✅ Так':'❌ Ні';const money=(n:number)=>(n/100).toLocaleString('uk-UA')+' ₴';const text=['🛍 Нове замовлення '+input.publicId,'','👤 ФІО: '+(input.customer.fullName||'—'),'📞 Номер: '+(input.customer.phone||'—'),'💬 Спосіб зв’язку: '+(input.contact||'—'),'','📦 Замовлення:',lines(normal),'💰 Сума: '+money(sum(normal)),'','➕ Допродажі:',lines(upsells),'💰 Сума допродажів: '+money(sum(upsells)),'',...(input.discount?['🏷 Instagram −10%: '+money(input.discount)]:[]),'💳 Всього: '+money(input.total),'🚚 Доставка: '+(delivery||'—'),'🎁 Безкоштовна доставка: '+free].join('\n');const deliveryResponse=await fetch('https://api.telegram.org/bot'+token+'/sendMessage',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({chat_id:chatId,text}),signal:AbortSignal.timeout(5000)});if(!deliveryResponse.ok)console.warn('Telegram order notification rejected',deliveryResponse.status);}
 const tokenHash = (value: string) => crypto.createHash('sha256').update(value).digest('hex');
 const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const contactOptions = new Set(['Telegram','Viber','WhatsApp','Телефонний дзвінок']);
@@ -244,6 +244,86 @@ async function allowRequest(scope: string, key: string, limit: number, windowSec
   return rows.length > 0;
 }
 const tooManyRequests = () => Response.json({error:'Забагато спроб. Спробуйте пізніше.'},{status:429,headers:{'retry-after':'300'}});
+
+const instagramDiscount = {
+  businessId: process.env.INSTAGRAM_BUSINESS_ID || '',
+  accessToken: process.env.INSTAGRAM_ACCESS_TOKEN || '',
+  appSecret: process.env.INSTAGRAM_APP_SECRET || '',
+  verifyToken: process.env.INSTAGRAM_WEBHOOK_VERIFY_TOKEN || '',
+};
+const instagramDiscountEnabled = process.env.INSTAGRAM_DISCOUNT_ENABLED === 'true' &&
+  /^\d{1,30}$/.test(instagramDiscount.businessId) &&
+  Boolean(instagramDiscount.accessToken && instagramDiscount.appSecret && instagramDiscount.verifyToken);
+const instagramSessionPattern = /^[a-f0-9]{64}$/;
+const instagramSenderHash = (id: string) => tokenHash('herbio-instagram-discount:' + id);
+const promoJson = (data: unknown, status = 200) => Response.json(data, {status, headers:{'cache-control':'no-store'}});
+
+async function handleInstagramWebhook(request: Request, url: URL) {
+  if (request.method === 'GET') {
+    const token = url.searchParams.get('hub.verify_token') || '';
+    const challenge = url.searchParams.get('hub.challenge') || '';
+    if (!instagramDiscount.verifyToken || !sameSecret(token, instagramDiscount.verifyToken) ||
+        url.searchParams.get('hub.mode') !== 'subscribe' || !/^\d{1,80}$/.test(challenge)) return new Response(null,{status:403});
+    return new Response(challenge,{headers:{'content-type':'text/plain; charset=utf-8'}});
+  }
+  if (request.method !== 'POST') return new Response(null,{status:405});
+  if (!instagramDiscount.appSecret) return new Response(null,{status:403});
+  if (Number(request.headers.get('content-length') || 0)>131072) return new Response(null,{status:413});
+  const raw = Buffer.from(await request.arrayBuffer());
+  if (raw.length > 131072) return new Response(null,{status:413});
+  const expected = 'sha256=' + crypto.createHmac('sha256',instagramDiscount.appSecret).update(raw).digest('hex');
+  if (!sameSecret(request.headers.get('x-hub-signature-256') || '',expected)) return new Response(null,{status:403});
+  if (!instagramDiscountEnabled) return new Response(null,{status:200});
+  let data;
+  try { data = JSON.parse(raw.toString('utf8')); } catch { return new Response(null,{status:400}); }
+  if (data?.object !== 'instagram' || !Array.isArray(data.entry)) return new Response(null,{status:200});
+  for (const entry of data.entry) {
+    if (entry?.id !== instagramDiscount.businessId || !Array.isArray(entry.messaging)) continue;
+    for (const event of entry.messaging) {
+      const sender = event?.sender?.id;
+      if (typeof sender !== 'string' || !/^\d{1,30}$/.test(sender) || event?.recipient?.id !== instagramDiscount.businessId ||
+          event.message?.is_echo || sender === instagramDiscount.businessId) continue;
+      const ref = event.referral?.ref ?? event.message?.referral?.ref ?? event.postback?.referral?.ref;
+      const text = typeof event.message?.text === 'string' ? event.message.text.trim() : '';
+      const code = (typeof ref === 'string' && /^HERBIO-[0-9A-F]{12}$/.test(ref) ? ref :
+        text.match(/^(?:Хочу отримати знижку 10%\. Мій код: )?(HERBIO-[0-9A-F]{12})$/i)?.[1])?.toUpperCase();
+      if (!code) continue;
+      await db.query(
+        'UPDATE instagram_discount_challenges SET instagram_sender=$2 WHERE code=$1 AND instagram_sender IS NULL AND expires_at>now()',
+        [code,sender],
+      );
+    }
+  }
+  return new Response(null,{status:200});
+}
+
+async function checkInstagramDiscount(sessionHash: string) {
+  const {rows:[claim]} = await db.query(
+    'SELECT instagram_sender FROM instagram_discount_challenges WHERE session_hash=$1 AND expires_at>now()',
+    [sessionHash],
+  );
+  if (!claim) return promoJson({status:'expired'});
+  if (!claim.instagram_sender) return promoJson({status:'awaiting_message'});
+  const sender = claim.instagram_sender;
+  const used = await db.query('SELECT 1 FROM instagram_discount_redemptions WHERE sender_hash=$1',[instagramSenderHash(sender)]);
+  if (used.rowCount) return promoJson({status:'used'});
+  try {
+    const url = new URL('https://graph.instagram.com/v27.0/'+sender);
+    url.searchParams.set('fields','is_user_follow_business');
+    const response = await fetch(url,{headers:{authorization:'Bearer '+instagramDiscount.accessToken},signal:AbortSignal.timeout(4500)});
+    const profile = await response.json();
+    if (!response.ok || typeof profile.is_user_follow_business !== 'boolean') return promoJson({status:'unavailable'},503);
+    if (!profile.is_user_follow_business) {
+      await db.query('UPDATE instagram_discount_challenges SET verified_at=NULL WHERE session_hash=$1',[sessionHash]);
+      return promoJson({status:'not_following'});
+    }
+    const result = await db.query('UPDATE instagram_discount_challenges SET verified_at=now() WHERE session_hash=$1 AND expires_at>now()',[sessionHash]);
+    return promoJson({status:result.rowCount?'verified':'expired'});
+  } catch {
+    return promoJson({status:'unavailable'},503);
+  }
+}
+
 const loyaltyRate = (kopecks: number) => kopecks >= 5000000 ? 5 : kopecks >= 2500000 ? 4 : kopecks >= 1000000 ? 3 : kopecks >= 500000 ? 2 : kopecks >= 100000 ? 1 : 0;
 async function currentCustomer(request: Request) {
   const token = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
@@ -351,6 +431,33 @@ async function createProduct(body: any) {
 Bun.serve({ port, async fetch(request) {
   await ready;
   const url = new URL(request.url);
+  if (url.pathname === '/api/instagram/webhook') return handleInstagramWebhook(request,url);
+  if (url.pathname === '/api/public/instagram-promo') {
+    if (request.method === 'GET') return promoJson({enabled:instagramDiscountEnabled});
+    if (request.method !== 'POST') return new Response(null,{status:405});
+    if (!instagramDiscountEnabled) return promoJson({status:'unavailable'},503);
+    if (Number(request.headers.get('content-length') || 0)>256) return promoJson({status:'invalid'},413);
+    const raw = await request.text();
+    if (raw.length > 256) return promoJson({status:'invalid'},400);
+    let body;
+    try { body = JSON.parse(raw); } catch { return promoJson({status:'invalid'},400); }
+    if (body?.action === 'start') {
+      if (!await allowRequest('instagram-start-ip',requestAddress(request),12,900)) return tooManyRequests();
+      const code = 'HERBIO-' + crypto.randomBytes(6).toString('hex').toUpperCase();
+      const session = crypto.randomBytes(32).toString('hex');
+      await db.query('DELETE FROM instagram_discount_challenges WHERE expires_at<=now()');
+      await db.query(
+        "INSERT INTO instagram_discount_challenges(code,session_hash,expires_at) VALUES($1,$2,now()+interval '30 minutes')",
+        [code,tokenHash(session)],
+      );
+      return promoJson({session,code});
+    }
+    const session = body?.session;
+    if (body?.action !== 'check' || typeof session !== 'string' || !instagramSessionPattern.test(session)) return promoJson({status:'invalid'},400);
+    const sessionHash = tokenHash(session);
+    if (!await allowRequest('instagram-check',sessionHash,16,300) || !await allowRequest('instagram-check-ip',requestAddress(request),60,300)) return tooManyRequests();
+    return checkInstagramDiscount(sessionHash);
+  }
   if (url.pathname === '/health') return new Response('ok');
   const mediaMatch = url.pathname.match(/^\/media\/([0-9a-f-]+)$/);
   if (mediaMatch && request.method === 'GET') {
@@ -539,12 +646,34 @@ Bun.serve({ port, async fetch(request) {
       return json({error:'Акційний товар доступний за посиланням на відповідну пропозицію'},400);
     }
     const linkedLanding = relatedLandings.find(landing=>landing.slug===landingSlug&&products.some(product=>belongs(landing,product))) || null;
+    const promoSession = b.instagramPromo;
+    if (promoSession !== undefined && (typeof promoSession !== 'string' || !instagramSessionPattern.test(promoSession) ||
+        !instagramDiscountEnabled || slugs.length || products.some(product=>!product.catalog_visible))) {
+      return json({error:'Знижка Instagram доступна для звичайних замовлень із каталогу.'},409);
+    }
+    const subtotal = products.reduce((sum,p)=>sum+Number(p.price_kopecks)*p.quantity,0);
+    const discount = promoSession ? Math.round(subtotal / 10) : 0;
+    const total = subtotal - discount;
+    const promoRejected = () => json({error:'Знижку Instagram вже використано або час підтвердження минув. Перевірте підписку ще раз або оформіть без знижки.'},409);
+    let senderHash = null;
+    if (promoSession) {
+      const claim = await db.query(
+        "SELECT instagram_sender FROM instagram_discount_challenges WHERE session_hash=$1 AND expires_at>now() AND verified_at>=now()-interval '10 minutes'",
+        [tokenHash(promoSession)],
+      );
+      if (!claim.rows[0]?.instagram_sender) return promoRejected();
+      senderHash = instagramSenderHash(claim.rows[0].instagram_sender);
+    }
     let customer=await currentCustomer(request);
     if(customer) customer=(await db.query("UPDATE customers SET name=COALESCE(NULLIF($1,''),name),phone=COALESCE(NULLIF($2,''),phone),nova_poshta_city=COALESCE(NULLIF($3,''),nova_poshta_city),nova_poshta_city_ref=COALESCE(NULLIF($4,''),nova_poshta_city_ref),nova_poshta_branch=COALESCE(NULLIF($5,''),nova_poshta_branch),updated_at=now() WHERE id=$6 RETURNING *",[String(c.fullName||''),String(c.phone||''),String(c.novaPoshtaCity||''),String(c.novaPoshtaCityRef||''),String(c.novaPoshtaBranch||''),customer.id])).rows[0];
     else customer=(await db.query('INSERT INTO customers(name,phone,nova_poshta_city,nova_poshta_city_ref,nova_poshta_branch,updated_at) VALUES($1,$2,$3,$4,$5,now()) RETURNING *',[String(c.fullName||''),String(c.phone||''),String(c.novaPoshtaCity||''),String(c.novaPoshtaCityRef||''),String(c.novaPoshtaBranch||'')])).rows[0];
-    const total=products.reduce((sum,p)=>sum+Number(p.price_kopecks)*p.quantity,0);const profile=await customerSummary(customer.id);const publicId='HB-'+crypto.randomUUID().slice(0,8).toUpperCase();
+    const profile=await customerSummary(customer.id);const publicId='HB-'+crypto.randomUUID().slice(0,8).toUpperCase();
     const metaEventId = crypto.randomUUID();
-    const order=(await db.query("WITH new_order AS (INSERT INTO orders(public_id,customer_id,source,total_kopecks,meta_event_id,full_name,phone,nova_poshta_branch,contact_method,loyalty_rate,landing_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id,public_id), saved_items AS (INSERT INTO order_items(order_id,product_id,quantity,unit_price_kopecks,variant_id,variant_label) SELECT new_order.id, line.id, line.quantity, line.price_kopecks, line.variant_id, line.variant_label FROM new_order CROSS JOIN jsonb_to_recordset($12::jsonb) AS line(id uuid, quantity int, price_kopecks int, variant_id text, variant_label text)) SELECT id,public_id FROM new_order",[publicId,customer.id,b.telegramInitData?'telegram':'web',total,metaEventId,String(c.fullName||''),String(c.phone||''),String(c.novaPoshtaBranch||''),String(c.contactMethod||''),profile?.loyaltyRate||0,linkedLanding?.id || null,JSON.stringify(products)])).rows[0];
+    const order=(await db.query(
+      "WITH accepted_discount AS (INSERT INTO instagram_discount_redemptions(sender_hash,order_public_id) SELECT $14::text,$1 WHERE $14::text IS NOT NULL ON CONFLICT (sender_hash) DO NOTHING RETURNING sender_hash), new_order AS (INSERT INTO orders(public_id,customer_id,source,total_kopecks,meta_event_id,full_name,phone,nova_poshta_branch,contact_method,loyalty_rate,landing_id,discount_kopecks) SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$13 WHERE $14::text IS NULL OR EXISTS (SELECT 1 FROM accepted_discount) RETURNING id,public_id), saved_items AS (INSERT INTO order_items(order_id,product_id,quantity,unit_price_kopecks,variant_id,variant_label) SELECT new_order.id, line.id, line.quantity, line.price_kopecks, line.variant_id, line.variant_label FROM new_order CROSS JOIN jsonb_to_recordset($12::jsonb) AS line(id uuid, quantity int, price_kopecks int, variant_id text, variant_label text)) SELECT id,public_id FROM new_order",
+      [publicId,customer.id,b.telegramInitData?'telegram':'web',total,metaEventId,String(c.fullName||''),String(c.phone||''),String(c.novaPoshtaBranch||''),String(c.contactMethod||''),profile?.loyaltyRate||0,linkedLanding?.id || null,JSON.stringify(products),discount,senderHash],
+    )).rows[0];
+    if (!order) return promoRejected();
     const funnelVisit = String(b.funnelVisit || '');
     if (linkedLanding && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(funnelVisit)) {
       try {
@@ -583,8 +712,8 @@ Bun.serve({ port, async fetch(request) {
         user_data: userData, custom_data: purchase,
       }).catch(() => { console.warn('Meta Purchase delivery failed', { orderId: order.public_id }); return false; });
     }
-    let sheetSynced=true;try{await appendOrderToSheet({publicId:order.public_id,customer:c,city:String(c.novaPoshtaCity||''),branch:String(c.novaPoshtaBranch||''),contact:String(b.contactMethod||''),source:b.telegramInitData?'telegram':'web',landing:String(b.landingSlug||''),items:products.map((p:any)=>({name:[p.name,p.variant_label].filter(Boolean).join(' · '),quantity:p.quantity,isUpsell:Array.isArray(b.upsellProductIds)&&b.upsellProductIds.includes(p.id),amount:Number(p.price_kopecks)*p.quantity})),total,createdAt:new Date()})}catch(error){sheetSynced=false;console.error('Google Sheets order sync failed',error)};
-    void sendOrderToTelegram({publicId:order.public_id,customer:c,city:String(c.novaPoshtaCity||''),branch:String(c.novaPoshtaBranch||''),contact:String(b.contactMethod||''),items:products.map((p:any)=>({name:[p.name,p.variant_label].filter(Boolean).join(' · '),quantity:p.quantity,isUpsell:Array.isArray(b.upsellProductIds)&&b.upsellProductIds.includes(p.id),amount:Number(p.price_kopecks)*p.quantity})),total}).catch(error=>console.error('Telegram order notify failed',error));
+    let sheetSynced=true;try{await appendOrderToSheet({publicId:order.public_id,customer:c,city:String(c.novaPoshtaCity||''),branch:String(c.novaPoshtaBranch||''),contact:String(b.contactMethod||''),source:b.telegramInitData?'telegram':'web',landing:String(b.landingSlug||''),items:products.map((p:any)=>({name:[p.name,p.variant_label].filter(Boolean).join(' · '),quantity:p.quantity,isUpsell:Array.isArray(b.upsellProductIds)&&b.upsellProductIds.includes(p.id),amount:Number(p.price_kopecks)*p.quantity})),total,discount,createdAt:new Date()})}catch(error){sheetSynced=false;console.error('Google Sheets order sync failed',error)};
+    void sendOrderToTelegram({publicId:order.public_id,customer:c,city:String(c.novaPoshtaCity||''),branch:String(c.novaPoshtaBranch||''),contact:String(b.contactMethod||''),items:products.map((p:any)=>({name:[p.name,p.variant_label].filter(Boolean).join(' · '),quantity:p.quantity,isUpsell:Array.isArray(b.upsellProductIds)&&b.upsellProductIds.includes(p.id),amount:Number(p.price_kopecks)*p.quantity})),total,discount}).catch(error=>console.error('Telegram order notify failed',error));
     return json({orderId:order.public_id,loyaltyRate:profile?.loyaltyRate||0,sheetSynced, ...(purchase ? { metaEventId, metaPixelId: linkedLanding.pixel_id, purchase, metaServerSent: await metaDelivery } : {})},201);
   }
   if (url.pathname === '/admin.js') { if (!requireAdmin(request)) return new Response('Unauthorized', { status: 401 }); return new Response(adminClient, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-store' } }); }

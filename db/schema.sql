@@ -229,3 +229,18 @@ BEGIN
   END IF;
 END;
 $$;
+
+CREATE TABLE IF NOT EXISTS instagram_discount_challenges (
+  code TEXT PRIMARY KEY,
+  session_hash TEXT UNIQUE NOT NULL,
+  instagram_sender TEXT,
+  verified_at TIMESTAMPTZ,
+  expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS instagram_discount_challenges_expiry_idx ON instagram_discount_challenges(expires_at);
+CREATE TABLE IF NOT EXISTS instagram_discount_redemptions (
+  sender_hash TEXT PRIMARY KEY,
+  order_public_id TEXT UNIQUE NOT NULL,
+  redeemed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS discount_kopecks INTEGER NOT NULL DEFAULT 0 CHECK (discount_kopecks >= 0);
