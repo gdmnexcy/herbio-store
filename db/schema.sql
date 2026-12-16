@@ -247,3 +247,5 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS discount_kopecks INTEGER NOT NULL DE
 
 ALTER TABLE landing_funnel_sessions ADD COLUMN IF NOT EXISTS attribution JSONB NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS ad_attribution JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+ALTER TABLE landing_pages ADD COLUMN IF NOT EXISTS tiktok_pixel_id TEXT;
