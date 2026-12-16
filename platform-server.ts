@@ -739,19 +739,24 @@ Bun.serve({ port, async fetch(request) {
       const body = await request.json().catch(() => null);
       const slug = body?.slug;
       const code = body?.testEventCode;
+      const targetPixel = body?.targetPixel;
+      if (targetPixel !== undefined && (typeof targetPixel !== 'string' || !/^\d{5,30}$/.test(targetPixel))) {
+        return json({error:'Некоректний ідентифікатор набору даних Meta.'},400);
+      }
       if (typeof slug !== 'string' || !/^[a-z0-9-]{1,120}$/.test(slug) ||
           typeof code !== 'string' || !/^TEST\d{3,20}$/.test(code)) {
         return json({error:'Вкажіть лендинг і код Test Events з Meta.'},400);
       }
       const {rows:[integration]} = await db.query(
-        "SELECT m.pixel_id,m.capi_token_encrypted FROM meta_integrations m JOIN landing_pages l ON l.id=m.landing_id WHERE l.slug=$1 AND l.status='published' AND m.enabled",
+        "SELECT m.landing_id,m.pixel_id,m.capi_token_encrypted FROM meta_integrations m JOIN landing_pages l ON l.id=m.landing_id WHERE l.slug=$1 AND l.status='published' AND m.enabled",
         [slug],
       );
       if (!integration?.capi_token_encrypted) return json({error:'На цьому лендингу потрібно увімкнути Meta й зберегти токен.'},409);
       if (!await allowRequest('meta-test-pixel',integration.pixel_id,5,300)) return tooManyRequests();
+      const pixelId = targetPixel ?? integration.pixel_id;
       const eventId = 'herbio-capi-test-' + crypto.randomUUID();
       try {
-        const result = await postMetaPurchase(integration,{
+        const result = await postMetaPurchase({...integration,pixel_id:pixelId},{
           event_name:'Purchase',
           event_id:eventId,
           event_time:Math.floor(Date.now()/1000),
@@ -763,7 +768,15 @@ Bun.serve({ port, async fetch(request) {
           },
           custom_data:{currency:'UAH',value:1,order_id:eventId},
         },code);
-        return json({eventId,pixelId:integration.pixel_id,...result},result.accepted?200:502);
+        if (!result.accepted || targetPixel === undefined || pixelId === integration.pixel_id) {
+          return json({eventId,pixelId,...result},result.accepted?200:502);
+        }
+        const updated = await db.query(
+          'UPDATE meta_integrations SET pixel_id=$1,updated_at=now() WHERE landing_id=$2 AND pixel_id=$3 AND capi_token_encrypted=$4 AND enabled',
+          [pixelId,integration.landing_id,integration.pixel_id,integration.capi_token_encrypted],
+        );
+        if (!updated.rowCount) return json({eventId,pixelId,...result,pixelUpdated:false,error:'Налаштування Meta змінилися під час тесту.'},409);
+        return json({eventId,pixelId,...result,pixelUpdated:true});
       } catch {
         return json({eventId,error:'Meta не підтвердила прийняття тестового запиту.'},502);
       }
