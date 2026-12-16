@@ -391,14 +391,23 @@ function decryptMetaToken(stored: string) {
 }
 async function postMetaPurchase(integration: any, event: object, testEventCode?: string) {
   const url = 'https://graph.facebook.com/v25.0/' + encodeURIComponent(integration.pixel_id) + '/events';
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { authorization: 'Bearer ' + decryptMetaToken(integration.capi_token_encrypted), 'content-type': 'application/json' },
-    body: JSON.stringify({ data: [event], ...(testEventCode ? {test_event_code:testEventCode} : {}) }),
-    signal: AbortSignal.timeout(3500),
-  });
+  const token = decryptMetaToken(integration.capi_token_encrypted);
+  const body = new FormData();
+  body.set('access_token',token);
+  body.set('data',JSON.stringify([event]));
+  if (testEventCode) body.set('test_event_code',testEventCode);
+  const response = await fetch(url,{method:'POST',body,signal:AbortSignal.timeout(3500)});
   const result: any = await response.json().catch(() => null);
+  let pixelReadStatus;
+  if (testEventCode && !response.ok) {
+    try {
+      const readUrl = 'https://graph.facebook.com/v25.0/' + encodeURIComponent(integration.pixel_id) + '?fields=id';
+      const read = await fetch(readUrl,{headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(2500)});
+      pixelReadStatus = read.status;
+    } catch {}
+  }
   return {
+    pixelReadStatus,
     accepted: response.ok && result?.events_received > 0,
     status:response.status,
     eventsReceived: Number(result?.events_received || 0),
