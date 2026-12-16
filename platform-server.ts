@@ -389,20 +389,31 @@ function decryptMetaToken(stored: string) {
   decipher.setAuthTag(Buffer.from(tag, 'base64url'));
   return Buffer.concat([decipher.update(Buffer.from(encrypted, 'base64url')), decipher.final()]).toString('utf8');
 }
-async function sendMetaPurchase(integration: any, event: object) {
+async function postMetaPurchase(integration: any, event: object, testEventCode?: string) {
   const url = 'https://graph.facebook.com/v25.0/' + encodeURIComponent(integration.pixel_id) + '/events';
   const response = await fetch(url, {
     method: 'POST',
     headers: { authorization: 'Bearer ' + decryptMetaToken(integration.capi_token_encrypted), 'content-type': 'application/json' },
-    body: JSON.stringify({ data: [event] }),
+    body: JSON.stringify({ data: [event], ...(testEventCode ? {test_event_code:testEventCode} : {}) }),
     signal: AbortSignal.timeout(3500),
   });
   const result: any = await response.json().catch(() => null);
-  if (!response.ok || !(result?.events_received > 0)) {
-    console.warn('Meta Purchase rejected', { status: response.status, code: result?.error?.code, subcode: result?.error?.error_subcode });
-    return false;
+  return {
+    accepted: response.ok && result?.events_received > 0,
+    status:response.status,
+    eventsReceived: Number(result?.events_received || 0),
+    code:result?.error?.code,
+    subcode:result?.error?.error_subcode,
+    traceId:result?.fbtrace_id || result?.error?.fbtrace_id,
+  };
+}
+
+async function sendMetaPurchase(integration: any, event: object) {
+  const result = await postMetaPurchase(integration,event);
+  if (!result.accepted) {
+    console.warn('Meta Purchase rejected', {status:result.status,code:result.code,subcode:result.subcode});
   }
-  return true;
+  return result.accepted;
 }
 
 function parseVariants(text: unknown) {
@@ -724,6 +735,39 @@ Bun.serve({ port, async fetch(request) {
   }
   if (url.pathname.startsWith('/api/admin/')) {
     if (!requireAdmin(request)) return json({ error: 'Unauthorized' }, 401);
+    if (url.pathname === '/api/admin/meta/test' && request.method === 'POST') {
+      const body = await request.json().catch(() => null);
+      const slug = body?.slug;
+      const code = body?.testEventCode;
+      if (typeof slug !== 'string' || !/^[a-z0-9-]{1,120}$/.test(slug) ||
+          typeof code !== 'string' || !/^TEST\d{3,20}$/.test(code)) {
+        return json({error:'Вкажіть лендинг і код Test Events з Meta.'},400);
+      }
+      const {rows:[integration]} = await db.query(
+        "SELECT m.pixel_id,m.capi_token_encrypted FROM meta_integrations m JOIN landing_pages l ON l.id=m.landing_id WHERE l.slug=$1 AND l.status='published' AND m.enabled",
+        [slug],
+      );
+      if (!integration?.capi_token_encrypted) return json({error:'На цьому лендингу потрібно увімкнути Meta й зберегти токен.'},409);
+      if (!await allowRequest('meta-test-pixel',integration.pixel_id,5,300)) return tooManyRequests();
+      const eventId = 'herbio-capi-test-' + crypto.randomUUID();
+      try {
+        const result = await postMetaPurchase(integration,{
+          event_name:'Purchase',
+          event_id:eventId,
+          event_time:Math.floor(Date.now()/1000),
+          action_source:'website',
+          event_source_url:'https://herbio.store/l/'+encodeURIComponent(slug),
+          user_data:{
+            em:[tokenHash('herbio-capi-test@example.com')],
+            client_user_agent:'Mozilla/5.0 (compatible; HERBIO CAPI Test)',
+          },
+          custom_data:{currency:'UAH',value:1,order_id:eventId},
+        },code);
+        return json({eventId,pixelId:integration.pixel_id,...result},result.accepted?200:502);
+      } catch {
+        return json({eventId,error:'Meta не підтвердила прийняття тестового запиту.'},502);
+      }
+    }
     if (url.pathname === '/api/admin/funnel' && request.method === 'GET') {
       const days = url.searchParams.get('days') === '7' ? 7 : 30;
       const {rows} = await db.query(
