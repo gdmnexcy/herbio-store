@@ -38,7 +38,7 @@ const adminPage = html('Адмінка', `
   <section class="panel" id="editor" style="scroll-margin-top:16px" hidden></section><section class="products" id="items"><p class="muted">Завантаження…</p></section>
 </main>
 <style>
-.funnel-scroll{overflow:auto}.funnel-table{border-collapse:collapse;width:100%;min-width:680px;font-variant-numeric:tabular-nums}.funnel-table th,.funnel-table td{padding:12px;text-align:left;border-bottom:1px solid var(--l)}.funnel-table small{display:block;color:#587062}.funnel-period{max-width:240px}.tabs{flex-wrap:wrap}.compact{padding-bottom:16px}.tabs{display:flex;gap:8px;border-bottom:1px solid var(--l);padding-bottom:14px}.tabs button,.secondary,.danger{border:1px solid var(--f);background:#fff;color:var(--f);padding:10px 14px;border-radius:7px;font-weight:700;cursor:pointer}.tabs button.active{background:var(--f);color:#fff}.toolbar{display:flex;gap:16px;align-items:center;margin:18px 0}.products{display:grid;gap:14px}.product{background:#fff;border:1px solid var(--l);padding:20px;border-radius:12px}.product-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.product h2{margin:0;font-size:22px}.product p{margin:7px 0}.tag{padding:5px 9px;border-radius:999px;background:#e6efe1;font-size:12px;font-weight:700}.tag.off{background:#eee;color:#666}.actions{display:flex;gap:10px;align-items:center;margin-top:14px;flex-wrap:wrap}.danger{border-color:#a13a33;color:#a13a33}.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.form-grid .wide{grid-column:1/-1}input,textarea,select{width:100%;padding:12px;border:1px solid var(--l);border-radius:7px;font:inherit}textarea{min-height:88px}.check{display:flex;gap:8px;align-items:center}.check input{width:auto}@media(max-width:600px){.form-grid{grid-template-columns:1fr}.product-head{flex-direction:column}.tabs{overflow:auto}}
+.funnel-scroll{overflow:auto}.funnel-table{border-collapse:collapse;width:100%;min-width:680px;font-variant-numeric:tabular-nums}.funnel-table th,.funnel-table td{padding:12px;text-align:left;border-bottom:1px solid var(--l)}.funnel-table small{display:block;color:#587062}.funnel-campaign-table{min-width:1080px;table-layout:fixed}.funnel-campaign-table th,.funnel-campaign-table td{overflow-wrap:anywhere}.funnel-period{max-width:240px}.tabs{flex-wrap:wrap}.compact{padding-bottom:16px}.tabs{display:flex;gap:8px;border-bottom:1px solid var(--l);padding-bottom:14px}.tabs button,.secondary,.danger{border:1px solid var(--f);background:#fff;color:var(--f);padding:10px 14px;border-radius:7px;font-weight:700;cursor:pointer}.tabs button.active{background:var(--f);color:#fff}.toolbar{display:flex;gap:16px;align-items:center;margin:18px 0}.products{display:grid;gap:14px}.product{background:#fff;border:1px solid var(--l);padding:20px;border-radius:12px}.product-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.product h2{margin:0;font-size:22px}.product p{margin:7px 0}.tag{padding:5px 9px;border-radius:999px;background:#e6efe1;font-size:12px;font-weight:700}.tag.off{background:#eee;color:#666}.actions{display:flex;gap:10px;align-items:center;margin-top:14px;flex-wrap:wrap}.danger{border-color:#a13a33;color:#a13a33}.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.form-grid .wide{grid-column:1/-1}input,textarea,select{width:100%;padding:12px;border:1px solid var(--l);border-radius:7px;font:inherit}textarea{min-height:88px}.check{display:flex;gap:8px;align-items:center}.check input{width:auto}@media(max-width:600px){.form-grid{grid-template-columns:1fr}.product-head{flex-direction:column}.tabs{overflow:auto}}
 </style>
 <script src="/admin.js?v=edit-panel" defer></script>`);
 
@@ -103,23 +103,42 @@ function bindPageHeading(panel) {
 function pageForm(p){editor.hidden=false;const c=p.content||{};editor.innerHTML='<p class="eyebrow">СТОРІНКА САЙТУ</p><h2>'+esc(p.title)+'</h2><form id="form" class="form-grid"><input class="wide" name="title" required placeholder="Назва сторінки" value="'+esc(p.title)+'"><input name="eyebrow" placeholder="Надзаголовок" value="'+esc(c.eyebrow)+'"><input name="headline" placeholder="Заголовок" value="'+esc(c.headline)+'"><div class="wide"><button class="secondary" type="button" data-page-heading>Підзаголовок</button><small> Виділіть рядок або поставте в нього курсор.</small><textarea class="wide" name="lead" placeholder="Основний текст">'+esc(c.lead)+'</textarea></div><input class="wide" name="cta" placeholder="Текст кнопки (за потреби)" value="'+esc(c.cta)+'"><div class="wide actions"><button class="button">Зберегти тексти</button><button class="secondary" type="button" id="cancel">Скасувати</button></div></form>';document.getElementById('cancel').onclick=cancel;bindPageHeading(editor);document.getElementById('form').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget);try{await api('/api/admin/pages/'+p.page_key,{method:'PATCH',body:JSON.stringify({title:f.get('title'),content:{eyebrow:f.get('eyebrow'),headline:f.get('headline'),lead:f.get('lead'),cta:f.get('cta')}})});cancel();msg('Тексти сторінки збережено');load()}catch(e){msg(e.message,true)}}}
 function card(x,type){if(type==='products')return '<article class="product"><div class="product-head"><div><p class="eyebrow">'+esc(x.category||'HERBIO')+'</p><h2>'+esc(x.name)+'</h2><p>'+esc(x.short_description||x.description||'Без опису')+'</p><strong>'+money(x.price_kopecks)+'</strong></div><span class="tag '+(x.active?'':'off')+'">'+(x.active?'Активний':'Вимкнений')+'</span><span class="tag '+(x.catalog_visible!==false?'':'off')+'">'+(x.catalog_visible!==false?'У каталозі':'Лише лендинги')+'</span>'+(x.is_hot?'<span class="tag">HOT</span>':'')+'</div><div class="actions"><button class="secondary" data-edit="'+x.id+'">Редагувати</button><button class="secondary" data-toggle="'+x.id+'">'+(x.active?'Сховати':'Показати')+'</button><button class="danger" data-delete="'+x.id+'">Видалити</button></div></article>';if(type==='landings')return '<article class="product"><p class="eyebrow">'+(x.status==='published'?'ОПУБЛІКОВАНО':'ЧЕРНЕТКА')+'</p><h2>'+esc(x.title)+'</h2><p>URL: /l/'+esc(x.slug)+' · Товар: '+esc(x.product_name||'не обрано')+'</p><div class="actions"><button class="secondary" data-edit="'+x.id+'">Редагувати</button>' +(x.status==='published'?'<a class="secondary" href="/l/'+esc(x.slug)+'" target="_blank">Відкрити</a>':'')+'</div></article>';return '<article class="product"><p class="eyebrow">СТОРІНКА</p><h2>'+esc(x.title)+'</h2><p>'+esc(x.content?.headline||'')+'</p><div class="actions"><button class="secondary" data-edit="'+x.page_key+'">Редагувати тексти</button></div></article>'}
 let funnelDays = 30;
+let funnelLanding = '';
 async function loadFunnel(version) {
   create.hidden = true;
   items.textContent = 'Завантаження…';
-  const rows = await api('/api/admin/funnel?days='+funnelDays, {cache:'no-store'});
+  const path = '/api/admin/funnel?days='+funnelDays;
+  const [rows,campaigns] = await Promise.all([
+    api(path,{cache:'no-store'}),
+    api(path+'&breakdown=campaign',{cache:'no-store'}),
+  ]);
   if (version !== loadVersion) return;
   const fmt = new Intl.NumberFormat('uk-UA',{maximumFractionDigits:1});
   const step = (count, previous) => {
     const drop = previous && previous > count ? '<small>Відсів: '+fmt.format((previous-count)*100/previous)+'%</small>' : '';
     return '<td>'+fmt.format(count)+drop+'</td>';
   };
-  const body = rows.map(row => '<tr><th scope="row">'+esc(row.title)+'<small>/l/'+esc(row.slug)+'</small></th>'+
-    step(row.views,0)+step(row.buy_clicks,row.views)+step(row.checkouts,row.buy_clicks)+step(row.orders,row.checkouts)+
-    '<td>'+(row.views?fmt.format(row.orders*100/row.views)+'%':'—')+'</td></tr>').join('');
+  const cells = row => step(row.views,0)+step(row.buy_clicks,row.views)+step(row.checkouts,row.buy_clicks)+
+    step(row.orders,row.checkouts)+'<td>'+(row.views?fmt.format(row.orders*100/row.views)+'%':'—')+'</td>';
+  const landingCell = row => '<th scope="row">'+esc(row.title)+'<small>/l/'+esc(row.slug)+'</small></th>';
+  const body = rows.map(row => '<tr>'+landingCell(row)+cells(row)+'</tr>').join('');
+  const campaignRows = () => campaigns.filter(row => !funnelLanding || row.slug === funnelLanding).map(row =>
+    '<tr>'+landingCell(row)+'<td>'+esc(row.attribution?.campaign||(row.attribution?.adset||row.attribution?.ad?'—':'Джерело не визначено'))+
+    '</td><td>'+esc(row.attribution?.adset||'—')+'</td><td>'+esc(row.attribution?.ad||'—')+'</td>'+cells(row)+'</tr>'
+  ).join('') || '<tr><td colspan="9">Даних за цей період ще немає.</td></tr>';
   items.innerHTML = '<section class="product"><h2>Воронка лендингів</h2>'+
     '<label>Період <select class="funnel-period" aria-label="Період" data-funnel-days><option value="7">Останні 7 днів</option><option value="30">Останні 30 днів</option></select></label>'+
     '<p class="muted">Одна сесія рахується один раз на кожному етапі. Прямий перехід до оформлення зараховується як початок покупки. Дані з’являються з моменту запуску збору.</p>'+
-    '<div class="funnel-scroll"><table class="funnel-table"><thead><tr><th>Лендинг</th><th>Перегляди</th><th>Почали покупку</th><th>Відкрили оформлення</th><th>Замовили</th><th>Конверсія</th></tr></thead><tbody>'+body+'</tbody></table></div></section>';
+    '<div class="funnel-scroll"><table class="funnel-table"><thead><tr><th>Лендинг</th><th>Перегляди</th><th>Почали покупку</th><th>Відкрили оформлення</th><th>Замовили</th><th>Конверсія</th></tr></thead><tbody>'+body+'</tbody></table></div></section>'+
+    '<section class="product"><h2>Кампанії та оголошення</h2><label>Лендинг <select class="funnel-period" data-funnel-landing><option value="">Усі лендинги</option>'+
+    rows.map(row=>'<option value="'+esc(row.slug)+'">'+esc(row.title)+'</option>').join('')+'</select></label>'+
+    '<div class="funnel-scroll"><table class="funnel-table funnel-campaign-table"><thead><tr><th>Лендинг</th><th>Кампанія</th><th>Група оголошень</th><th>Оголошення</th><th>Перегляди</th><th>Почали покупку</th><th>Відкрили оформлення</th><th>Замовили</th><th>Конверсія</th></tr></thead><tbody data-funnel-campaigns>'+campaignRows()+'</tbody></table></div></section>';
+  const landing = items.querySelector('[data-funnel-landing]');
+  landing.value = funnelLanding;
+  landing.onchange = () => {
+    funnelLanding = landing.value;
+    items.querySelector('[data-funnel-campaigns]').innerHTML = campaignRows();
+  };
   const select = items.querySelector('[data-funnel-days]');
   select.value = String(funnelDays);
   select.onchange = () => { funnelDays = Number(select.value); load(); };
@@ -223,10 +242,25 @@ const landingMarkup = (landing: any, product: any, pixelId?: string) => html(lan
 let googleTokenCache:{token:string,expiresAt:number}|null=null;
 const b64url=(value:string|Buffer)=>Buffer.from(value).toString('base64url');
 async function googleAccessToken(){if(googleTokenCache&&googleTokenCache.expiresAt>Date.now()+60000)return googleTokenCache.token;const raw=process.env.GOOGLE_SERVICE_ACCOUNT_JSON||'';if(!raw)throw new Error('Google Sheets не налаштовано');const key=JSON.parse(raw);const now=Math.floor(Date.now()/1000);const claim={iss:key.client_email,scope:'https://www.googleapis.com/auth/spreadsheets',aud:'https://oauth2.googleapis.com/token',iat:now,exp:now+3600};const unsigned=b64url(JSON.stringify({alg:'RS256',typ:'JWT'}))+'.'+b64url(JSON.stringify(claim));const signer=crypto.createSign('RSA-SHA256');signer.update(unsigned);signer.end();const assertion=unsigned+'.'+signer.sign(key.private_key).toString('base64url');const response=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'urn:ietf:params:oauth:grant-type:jwt-bearer',assertion})});const data:any=await response.json();if(!response.ok)throw new Error(data.error_description||'Не вдалося авторизувати Google Sheets');googleTokenCache={token:data.access_token,expiresAt:Date.now()+Math.max(60,Number(data.expires_in||3600)-60)*1000};return googleTokenCache.token}
-async function appendOrderToSheet(input:{publicId:string;customer:any;city:string;branch:string;contact:string;source:string;landing:string;items:any[];total:number;discount:number;createdAt:Date}){const sheetId=process.env.GOOGLE_SHEETS_SPREADSHEET_ID||'';if(!sheetId)return;const token=await googleAccessToken();const when=input.createdAt.toLocaleString('uk-UA',{timeZone:'Europe/Kyiv',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});const [date,time]=when.split(', ');const normal=input.items.filter((x:any)=>!x.isUpsell),upsells=input.items.filter((x:any)=>x.isUpsell);const format=(list:any[])=>list.map((x:any)=>x.name+' × '+x.quantity).join('; ');const itemText=format(normal),upsellText=format(upsells);const row=[date||'',time||'',input.publicId,input.customer.fullName||'',input.customer.phone||'',(input.city?input.city+', ':'')+input.branch,input.contact,input.source,input.landing||'',itemText,'',upsellText,String(input.items.reduce((sum:number,x:any)=>sum+x.quantity,0)),String(input.total/100),input.total>=200000?'Так':'Ні','new',input.discount ? 'Instagram −10%: '+(input.discount/100)+' ₴' : ''];const response=await fetch('https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(sheetId)+'/values/'+encodeURIComponent('Лист1!A:Q')+':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS',{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({values:[row]})});if(!response.ok)throw new Error('Google Sheets повернув '+response.status)}
+async function appendOrderToSheet(input:{publicId:string;customer:any;city:string;branch:string;contact:string;source:string;landing:string;items:any[];total:number;discount:number;createdAt:Date;attribution:AdAttribution}){const sheetId=process.env.GOOGLE_SHEETS_SPREADSHEET_ID||'';if(!sheetId)return;const token=await googleAccessToken();const when=input.createdAt.toLocaleString('uk-UA',{timeZone:'Europe/Kyiv',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});const [date,time]=when.split(', ');const normal=input.items.filter((x:any)=>!x.isUpsell),upsells=input.items.filter((x:any)=>x.isUpsell);const format=(list:any[])=>list.map((x:any)=>x.name+' × '+x.quantity).join('; ');const itemText=format(normal),upsellText=format(upsells);const row=[date||'',time||'',input.publicId,input.customer.fullName||'',input.customer.phone||'',(input.city?input.city+', ':'')+input.branch,input.contact,input.source,input.landing||'',itemText,'',upsellText,String(input.items.reduce((sum:number,x:any)=>sum+x.quantity,0)),String(input.total/100),input.total>=200000?'Так':'Ні','new',input.discount ? 'Instagram −10%: '+(input.discount/100)+' ₴' : '',input.attribution.campaign||'',input.attribution.adset||'',input.attribution.ad||''];const response=await fetch('https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(sheetId)+'/values/'+encodeURIComponent('Лист1!A:T')+':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS',{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({values:[row]})});if(!response.ok)throw new Error('Google Sheets повернув '+response.status)}
 async function sendOrderToTelegram(input:{publicId:string;customer:any;city:string;branch:string;contact:string;items:any[];total:number;discount:number}){const token=process.env.TELEGRAM_ORDERS_BOT_TOKEN||'';if(!token)return;const chatId=(process.env.TELEGRAM_ORDERS_CHAT_ID||'').trim();if(!/^-?\d{1,20}$/.test(chatId))return;const normal=input.items.filter((x:any)=>!x.isUpsell),upsells=input.items.filter((x:any)=>x.isUpsell);const lines=(list:any[])=>list.length?list.map((x:any)=>'• '+x.name+' × '+x.quantity).join('\n'):'—';const sum=(list:any[])=>list.reduce((n:number,x:any)=>n+Number(x.amount||0),0);const delivery=input.city?(input.city+', '+input.branch):input.branch;const free=input.total>=200000?'✅ Так':'❌ Ні';const money=(n:number)=>(n/100).toLocaleString('uk-UA')+' ₴';const text=['🛍 Нове замовлення '+input.publicId,'','👤 ФІО: '+(input.customer.fullName||'—'),'📞 Номер: '+(input.customer.phone||'—'),'💬 Спосіб зв’язку: '+(input.contact||'—'),'','📦 Замовлення:',lines(normal),'💰 Сума: '+money(sum(normal)),'','➕ Допродажі:',lines(upsells),'💰 Сума допродажів: '+money(sum(upsells)),'',...(input.discount?['🏷 Instagram −10%: '+money(input.discount)]:[]),'💳 Всього: '+money(input.total),'🚚 Доставка: '+(delivery||'—'),'🎁 Безкоштовна доставка: '+free].join('\n');const deliveryResponse=await fetch('https://api.telegram.org/bot'+token+'/sendMessage',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({chat_id:chatId,text}),signal:AbortSignal.timeout(5000)});if(!deliveryResponse.ok)console.warn('Telegram order notification rejected',deliveryResponse.status);}
 const tokenHash = (value: string) => crypto.createHash('sha256').update(value).digest('hex');
 const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const funnelVisitPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+type AdAttribution = Partial<Record<'campaign'|'adset'|'ad',string>>;
+function cleanAdAttribution(input: unknown): AdAttribution {
+  if (!input || typeof input !== 'object') return {};
+  const fields = input as Record<string,unknown>;
+  const result: AdAttribution = {};
+  for (const key of ['campaign','adset','ad'] as const) {
+    const raw = fields[key];
+    if (typeof raw !== 'string') continue;
+    const name = Array.from(raw.replace(/[\u0000-\u001f\u007f-\u009f]/g,' ').trim()).slice(0,180).join('');
+    if (name && !name.startsWith('{{')) result[key] = name;
+  }
+  return result;
+}
+const mergeFunnelStage = "stage=GREATEST(landing_funnel_sessions.stage,EXCLUDED.stage), attribution=CASE WHEN landing_funnel_sessions.attribution='{}'::jsonb THEN EXCLUDED.attribution ELSE landing_funnel_sessions.attribution END";
 const contactOptions = new Set(['Telegram','Viber','WhatsApp','Телефонний дзвінок']);
 function requestAddress(request: Request) {
   const forwarded = (request.headers.get('x-forwarded-for') || '').split(',').pop()?.trim();
@@ -514,17 +548,20 @@ Bun.serve({ port, async fetch(request) {
 
   if (url.pathname === '/api/public/funnel' && request.method === 'POST') {
     if (request.headers.get('origin') !== 'https://herbio.store') return json({error:'Forbidden'},403);
-    if (Number(request.headers.get('content-length') || 0) > 1024) return json({error:'Invalid event'},400);
-    const body: any = await request.json().catch(() => null);
+    if (Number(request.headers.get('content-length') || 0) > 4096) return json({error:'Invalid event'},400);
+    const bodyText = await request.text();
+    if (Buffer.byteLength(bodyText) > 4096) return json({error:'Invalid event'},400);
+    let body: any;
+    try { body = JSON.parse(bodyText); } catch { return json({error:'Invalid event'},400); }
     const slug = String(body?.landing || '');
     const visit = String(body?.visit || '');
     const stage = body?.stage;
-    if (!/^[a-z0-9-]{1,120}$/.test(slug) || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(visit) || ![1,2,3].includes(stage)) {
+    if (!/^[a-z0-9-]{1,120}$/.test(slug) || !funnelVisitPattern.test(visit) || ![1,2,3].includes(stage)) {
       return json({error:'Invalid event'},400);
     }
     await db.query(
-      "INSERT INTO landing_funnel_sessions(landing_id,visit_id,stage) SELECT id,$2::uuid,$3 FROM landing_pages WHERE slug=$1 AND status='published' ON CONFLICT(landing_id,visit_id) DO UPDATE SET stage=GREATEST(landing_funnel_sessions.stage,EXCLUDED.stage) WHERE landing_funnel_sessions.stage<EXCLUDED.stage",
-      [slug,visit,stage],
+      "INSERT INTO landing_funnel_sessions(landing_id,visit_id,stage,attribution) SELECT id,$2::uuid,$3,$4::jsonb FROM landing_pages WHERE slug=$1 AND status='published' ON CONFLICT(landing_id,visit_id) DO UPDATE SET "+mergeFunnelStage,
+      [slug,visit,stage,JSON.stringify(cleanAdAttribution(body.attribution))],
     );
     return new Response(null,{status:204});
   }
@@ -666,6 +703,17 @@ Bun.serve({ port, async fetch(request) {
       return json({error:'Акційний товар доступний за посиланням на відповідну пропозицію'},400);
     }
     const linkedLanding = relatedLandings.find(landing=>landing.slug===landingSlug&&products.some(product=>belongs(landing,product))) || null;
+    const orderLanding = linkedLanding || (!landingSlug && relatedLandings.find(landing =>
+      landing.slug === slugs[0] && products.some(product=>belongs(landing,product)))) || null;
+    const funnelVisit = b.marketingConsent === true && orderLanding && typeof b.funnelVisit === 'string' &&
+      funnelVisitPattern.test(b.funnelVisit) ? b.funnelVisit : null;
+    let attribution: AdAttribution = {};
+    if (funnelVisit) {
+      const session = await db.query('SELECT attribution FROM landing_funnel_sessions WHERE landing_id=$1 AND visit_id=$2',
+        [orderLanding.id,funnelVisit]);
+      const saved = cleanAdAttribution(session.rows[0]?.attribution);
+      attribution = Object.keys(saved).length ? saved : cleanAdAttribution(b.adAttribution);
+    }
     const promoSession = b.instagramPromo;
     if (promoSession !== undefined && (typeof promoSession !== 'string' || !instagramSessionPattern.test(promoSession) ||
         !instagramDiscountEnabled || slugs.length || products.some(product=>!product.catalog_visible))) {
@@ -690,16 +738,15 @@ Bun.serve({ port, async fetch(request) {
     const profile=await customerSummary(customer.id);const publicId='HB-'+crypto.randomUUID().slice(0,8).toUpperCase();
     const metaEventId = crypto.randomUUID();
     const order=(await db.query(
-      "WITH accepted_discount AS (INSERT INTO instagram_discount_redemptions(sender_hash,order_public_id) SELECT $14::text,$1 WHERE $14::text IS NOT NULL ON CONFLICT (sender_hash) DO NOTHING RETURNING sender_hash), new_order AS (INSERT INTO orders(public_id,customer_id,source,total_kopecks,meta_event_id,full_name,phone,nova_poshta_branch,contact_method,loyalty_rate,landing_id,discount_kopecks) SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$13 WHERE $14::text IS NULL OR EXISTS (SELECT 1 FROM accepted_discount) RETURNING id,public_id), saved_items AS (INSERT INTO order_items(order_id,product_id,quantity,unit_price_kopecks,variant_id,variant_label) SELECT new_order.id, line.id, line.quantity, line.price_kopecks, line.variant_id, line.variant_label FROM new_order CROSS JOIN jsonb_to_recordset($12::jsonb) AS line(id uuid, quantity int, price_kopecks int, variant_id text, variant_label text)) SELECT id,public_id FROM new_order",
-      [publicId,customer.id,b.telegramInitData?'telegram':'web',total,metaEventId,String(c.fullName||''),String(c.phone||''),String(c.novaPoshtaBranch||''),String(c.contactMethod||''),profile?.loyaltyRate||0,linkedLanding?.id || null,JSON.stringify(products),discount,senderHash],
+      "WITH accepted_discount AS (INSERT INTO instagram_discount_redemptions(sender_hash,order_public_id) SELECT $14::text,$1 WHERE $14::text IS NOT NULL ON CONFLICT (sender_hash) DO NOTHING RETURNING sender_hash), new_order AS (INSERT INTO orders(public_id,customer_id,source,total_kopecks,meta_event_id,full_name,phone,nova_poshta_branch,contact_method,loyalty_rate,landing_id,discount_kopecks,ad_attribution) SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$13,$15::jsonb WHERE $14::text IS NULL OR EXISTS (SELECT 1 FROM accepted_discount) RETURNING id,public_id), saved_items AS (INSERT INTO order_items(order_id,product_id,quantity,unit_price_kopecks,variant_id,variant_label) SELECT new_order.id, line.id, line.quantity, line.price_kopecks, line.variant_id, line.variant_label FROM new_order CROSS JOIN jsonb_to_recordset($12::jsonb) AS line(id uuid, quantity int, price_kopecks int, variant_id text, variant_label text)) SELECT id,public_id FROM new_order",
+      [publicId,customer.id,b.telegramInitData?'telegram':'web',total,metaEventId,String(c.fullName||''),String(c.phone||''),String(c.novaPoshtaBranch||''),String(c.contactMethod||''),profile?.loyaltyRate||0,orderLanding?.id || null,JSON.stringify(products),discount,senderHash,JSON.stringify(attribution)],
     )).rows[0];
     if (!order) return promoRejected();
-    const funnelVisit = String(b.funnelVisit || '');
-    if (linkedLanding && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(funnelVisit)) {
+    if (funnelVisit) {
       try {
         await db.query(
-          'INSERT INTO landing_funnel_sessions(landing_id,visit_id,stage) VALUES($1,$2,4) ON CONFLICT(landing_id,visit_id) DO UPDATE SET stage=4 WHERE landing_funnel_sessions.stage<4',
-          [linkedLanding.id,funnelVisit],
+          'INSERT INTO landing_funnel_sessions(landing_id,visit_id,stage,attribution) VALUES($1,$2,4,$3::jsonb) ON CONFLICT(landing_id,visit_id) DO UPDATE SET '+mergeFunnelStage,
+          [orderLanding.id,funnelVisit,JSON.stringify(attribution)],
         );
       } catch {
         console.warn('Landing funnel purchase recording failed', {orderId: order.public_id});
@@ -732,7 +779,7 @@ Bun.serve({ port, async fetch(request) {
         user_data: userData, custom_data: purchase,
       }).catch(() => { console.warn('Meta Purchase delivery failed', { orderId: order.public_id }); return false; });
     }
-    let sheetSynced=true;try{await appendOrderToSheet({publicId:order.public_id,customer:c,city:String(c.novaPoshtaCity||''),branch:String(c.novaPoshtaBranch||''),contact:String(b.contactMethod||''),source:b.telegramInitData?'telegram':'web',landing:String(b.landingSlug||''),items:products.map((p:any)=>({name:[p.name,p.variant_label].filter(Boolean).join(' · '),quantity:p.quantity,isUpsell:Array.isArray(b.upsellProductIds)&&b.upsellProductIds.includes(p.id),amount:Number(p.price_kopecks)*p.quantity})),total,discount,createdAt:new Date()})}catch(error){sheetSynced=false;console.error('Google Sheets order sync failed',error)};
+    let sheetSynced=true;try{await appendOrderToSheet({publicId:order.public_id,customer:c,city:String(c.novaPoshtaCity||''),branch:String(c.novaPoshtaBranch||''),contact:String(b.contactMethod||''),source:b.telegramInitData?'telegram':'web',landing:orderLanding?.slug||'',attribution,items:products.map((p:any)=>({name:[p.name,p.variant_label].filter(Boolean).join(' · '),quantity:p.quantity,isUpsell:Array.isArray(b.upsellProductIds)&&b.upsellProductIds.includes(p.id),amount:Number(p.price_kopecks)*p.quantity})),total,discount,createdAt:new Date()})}catch(error){sheetSynced=false;console.error('Google Sheets order sync failed',error)};
     void sendOrderToTelegram({publicId:order.public_id,customer:c,city:String(c.novaPoshtaCity||''),branch:String(c.novaPoshtaBranch||''),contact:String(b.contactMethod||''),items:products.map((p:any)=>({name:[p.name,p.variant_label].filter(Boolean).join(' · '),quantity:p.quantity,isUpsell:Array.isArray(b.upsellProductIds)&&b.upsellProductIds.includes(p.id),amount:Number(p.price_kopecks)*p.quantity})),total,discount}).catch(error=>console.error('Telegram order notify failed',error));
     return json({orderId:order.public_id,loyaltyRate:profile?.loyaltyRate||0,sheetSynced, ...(purchase ? { metaEventId, metaPixelId: linkedLanding.pixel_id, purchase, metaServerSent: await metaDelivery } : {})},201);
   }
@@ -792,6 +839,13 @@ Bun.serve({ port, async fetch(request) {
     }
     if (url.pathname === '/api/admin/funnel' && request.method === 'GET') {
       const days = url.searchParams.get('days') === '7' ? 7 : 30;
+      if (url.searchParams.get('breakdown') === 'campaign') {
+        const {rows} = await db.query(
+          "SELECT l.title,l.slug,s.attribution,count(*)::int AS views,count(*) FILTER (WHERE s.stage>=2)::int AS buy_clicks,count(*) FILTER (WHERE s.stage>=3)::int AS checkouts,count(*) FILTER (WHERE s.stage=4)::int AS orders FROM landing_funnel_sessions s JOIN landing_pages l ON l.id=s.landing_id WHERE s.started_at>=now()-($1::int * interval '1 day') GROUP BY l.id,s.attribution ORDER BY orders DESC,views DESC,l.title,s.attribution",
+          [days],
+        );
+        return Response.json(rows,{headers:{'cache-control':'private, no-store'}});
+      }
       const {rows} = await db.query(
         "SELECT l.title,l.slug,count(s.visit_id)::int AS views,count(*) FILTER (WHERE s.stage>=2)::int AS buy_clicks,count(*) FILTER (WHERE s.stage>=3)::int AS checkouts,count(*) FILTER (WHERE s.stage=4)::int AS orders FROM landing_pages l LEFT JOIN landing_funnel_sessions s ON s.landing_id=l.id AND s.started_at >= now()-($1::int * interval '1 day') WHERE l.status='published' OR s.visit_id IS NOT NULL GROUP BY l.id ORDER BY views DESC,l.title",
         [days],

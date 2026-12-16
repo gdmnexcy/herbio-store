@@ -244,3 +244,6 @@ CREATE TABLE IF NOT EXISTS instagram_discount_redemptions (
   redeemed_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS discount_kopecks INTEGER NOT NULL DEFAULT 0 CHECK (discount_kopecks >= 0);
+
+ALTER TABLE landing_funnel_sessions ADD COLUMN IF NOT EXISTS attribution JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS ad_attribution JSONB NOT NULL DEFAULT '{}'::jsonb;
