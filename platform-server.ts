@@ -38,7 +38,7 @@ const adminPage = html('Адмінка', `
   <section class="panel" id="editor" style="scroll-margin-top:16px" hidden></section><section class="products" id="items"><p class="muted">Завантаження…</p></section>
 </main>
 <style>
-.funnel-scroll{overflow:auto}.funnel-table{border-collapse:collapse;width:100%;min-width:680px;font-variant-numeric:tabular-nums}.funnel-table th,.funnel-table td{padding:12px;text-align:left;border-bottom:1px solid var(--l)}.funnel-table small{display:block;color:#587062}.funnel-campaign-table{min-width:1080px;table-layout:fixed}.funnel-campaign-table th,.funnel-campaign-table td{overflow-wrap:anywhere}.funnel-period{max-width:240px}.tabs{flex-wrap:wrap}.compact{padding-bottom:16px}.tabs{display:flex;gap:8px;border-bottom:1px solid var(--l);padding-bottom:14px}.tabs button,.secondary,.danger{border:1px solid var(--f);background:#fff;color:var(--f);padding:10px 14px;border-radius:7px;font-weight:700;cursor:pointer}.tabs button.active{background:var(--f);color:#fff}.toolbar{display:flex;gap:16px;align-items:center;margin:18px 0}.products{display:grid;gap:14px}.product{background:#fff;border:1px solid var(--l);padding:20px;border-radius:12px}.product-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.product h2{margin:0;font-size:22px}.product p{margin:7px 0}.tag{padding:5px 9px;border-radius:999px;background:#e6efe1;font-size:12px;font-weight:700}.tag.off{background:#eee;color:#666}.actions{display:flex;gap:10px;align-items:center;margin-top:14px;flex-wrap:wrap}.danger{border-color:#a13a33;color:#a13a33}.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.form-grid .wide{grid-column:1/-1}input,textarea,select{width:100%;padding:12px;border:1px solid var(--l);border-radius:7px;font:inherit}textarea{min-height:88px}.check{display:flex;gap:8px;align-items:center}.check input{width:auto}@media(max-width:600px){.form-grid{grid-template-columns:1fr}.product-head{flex-direction:column}.tabs{overflow:auto}}
+.funnel-scroll{overflow:auto}.funnel-table{border-collapse:collapse;width:100%;min-width:680px;font-variant-numeric:tabular-nums}.funnel-table th,.funnel-table td{padding:12px;text-align:left;border-bottom:1px solid var(--l)}.funnel-table small{display:block;color:#587062}.funnel-campaign-table{min-width:1080px;table-layout:fixed}.funnel-campaign-table th,.funnel-campaign-table td{overflow-wrap:anywhere}.funnel-period,.funnel-date{max-width:240px}.funnel-filters{display:flex;gap:12px 18px;align-items:end;flex-wrap:wrap}.funnel-filters label{display:grid;gap:6px}.tabs{flex-wrap:wrap}.compact{padding-bottom:16px}.tabs{display:flex;gap:8px;border-bottom:1px solid var(--l);padding-bottom:14px}.tabs button,.secondary,.danger{border:1px solid var(--f);background:#fff;color:var(--f);padding:10px 14px;border-radius:7px;font-weight:700;cursor:pointer}.tabs button.active{background:var(--f);color:#fff}.toolbar{display:flex;gap:16px;align-items:center;margin:18px 0}.products{display:grid;gap:14px}.product{background:#fff;border:1px solid var(--l);padding:20px;border-radius:12px}.product-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.product h2{margin:0;font-size:22px}.product p{margin:7px 0}.tag{padding:5px 9px;border-radius:999px;background:#e6efe1;font-size:12px;font-weight:700}.tag.off{background:#eee;color:#666}.actions{display:flex;gap:10px;align-items:center;margin-top:14px;flex-wrap:wrap}.danger{border-color:#a13a33;color:#a13a33}.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.form-grid .wide{grid-column:1/-1}input,textarea,select{width:100%;padding:12px;border:1px solid var(--l);border-radius:7px;font:inherit}textarea{min-height:88px}.check{display:flex;gap:8px;align-items:center}.check input{width:auto}@media(max-width:600px){.form-grid{grid-template-columns:1fr}.product-head{flex-direction:column}.tabs{overflow:auto}}
 </style>
 <script src="/admin.js?v=edit-panel" defer></script>`);
 
@@ -129,12 +129,22 @@ function appendLandingTikTokForm(landing) {
 }
 function pageForm(p){editor.hidden=false;const c=p.content||{};editor.innerHTML='<p class="eyebrow">СТОРІНКА САЙТУ</p><h2>'+esc(p.title)+'</h2><form id="form" class="form-grid"><input class="wide" name="title" required placeholder="Назва сторінки" value="'+esc(p.title)+'"><input name="eyebrow" placeholder="Надзаголовок" value="'+esc(c.eyebrow)+'"><input name="headline" placeholder="Заголовок" value="'+esc(c.headline)+'"><div class="wide"><button class="secondary" type="button" data-page-heading>Підзаголовок</button><small> Виділіть рядок або поставте в нього курсор.</small><textarea class="wide" name="lead" placeholder="Основний текст">'+esc(c.lead)+'</textarea></div><input class="wide" name="cta" placeholder="Текст кнопки (за потреби)" value="'+esc(c.cta)+'"><div class="wide actions"><button class="button">Зберегти тексти</button><button class="secondary" type="button" id="cancel">Скасувати</button></div></form>';document.getElementById('cancel').onclick=cancel;bindPageHeading(editor);document.getElementById('form').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget);try{await api('/api/admin/pages/'+p.page_key,{method:'PATCH',body:JSON.stringify({title:f.get('title'),content:{eyebrow:f.get('eyebrow'),headline:f.get('headline'),lead:f.get('lead'),cta:f.get('cta')}})});cancel();msg('Тексти сторінки збережено');load()}catch(e){msg(e.message,true)}}}
 function card(x,type){if(type==='products')return '<article class="product"><div class="product-head"><div><p class="eyebrow">'+esc(x.category||'HERBIO')+'</p><h2>'+esc(x.name)+'</h2><p>'+esc(x.short_description||x.description||'Без опису')+'</p><strong>'+money(x.price_kopecks)+'</strong></div><span class="tag '+(x.active?'':'off')+'">'+(x.active?'Активний':'Вимкнений')+'</span><span class="tag '+(x.catalog_visible!==false?'':'off')+'">'+(x.catalog_visible!==false?'У каталозі':'Лише лендинги')+'</span>'+(x.is_hot?'<span class="tag">HOT</span>':'')+'</div><div class="actions"><button class="secondary" data-edit="'+x.id+'">Редагувати</button><button class="secondary" data-toggle="'+x.id+'">'+(x.active?'Сховати':'Показати')+'</button><button class="danger" data-delete="'+x.id+'">Видалити</button></div></article>';if(type==='landings')return '<article class="product"><p class="eyebrow">'+(x.status==='published'?'ОПУБЛІКОВАНО':'ЧЕРНЕТКА')+'</p><h2>'+esc(x.title)+'</h2><p>URL: /l/'+esc(x.slug)+' · Товар: '+esc(x.product_name||'не обрано')+'</p><div class="actions"><button class="secondary" data-edit="'+x.id+'">Редагувати</button>' +(x.status==='published'?'<a class="secondary" href="/l/'+esc(x.slug)+'" target="_blank">Відкрити</a>':'')+'</div></article>';return '<article class="product"><p class="eyebrow">СТОРІНКА</p><h2>'+esc(x.title)+'</h2><p>'+esc(x.content?.headline||'')+'</p><div class="actions"><button class="secondary" data-edit="'+x.page_key+'">Редагувати тексти</button></div></article>'}
-let funnelDays = 30;
+let funnelPeriod = 'today';
+let funnelDate = '';
 let funnelLanding = '';
+function kyivFunnelDate(daysAgo = 0) {
+  const today = new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Kyiv',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const day = new Date(today+'T00:00:00Z');
+  day.setUTCDate(day.getUTCDate()-daysAgo);
+  return day.toISOString().slice(0,10);
+}
 async function loadFunnel(version) {
   create.hidden = true;
   items.textContent = 'Завантаження…';
-  const path = '/api/admin/funnel?days='+funnelDays;
+  const today = kyivFunnelDate();
+  const date = funnelPeriod === 'today' ? today : funnelPeriod === 'yesterday' ? kyivFunnelDate(1) :
+    funnelPeriod === 'date' ? funnelDate || today : '';
+  const path = '/api/admin/funnel?'+(date ? 'date='+encodeURIComponent(date) : 'days='+funnelPeriod);
   const [rows,campaigns] = await Promise.all([
     api(path,{cache:'no-store'}),
     api(path+'&breakdown=campaign',{cache:'no-store'}),
@@ -149,13 +159,15 @@ async function loadFunnel(version) {
     step(row.orders,row.checkouts)+'<td>'+(row.views?fmt.format(row.orders*100/row.views)+'%':'—')+'</td>';
   const landingCell = row => '<th scope="row">'+esc(row.title)+'<small>/l/'+esc(row.slug)+'</small></th>';
   const body = rows.map(row => '<tr>'+landingCell(row)+cells(row)+'</tr>').join('');
+  if (funnelLanding && !rows.some(row=>row.slug === funnelLanding)) funnelLanding = '';
   const campaignRows = () => campaigns.filter(row => !funnelLanding || row.slug === funnelLanding).map(row =>
     '<tr>'+landingCell(row)+'<td>'+esc(row.attribution?.campaign||(row.attribution?.adset||row.attribution?.ad?'—':'Джерело не визначено'))+
     '</td><td>'+esc(row.attribution?.adset||'—')+'</td><td>'+esc(row.attribution?.ad||'—')+'</td>'+cells(row)+'</tr>'
   ).join('') || '<tr><td colspan="9">Даних за цей період ще немає.</td></tr>';
   items.innerHTML = '<section class="product"><h2>Воронка лендингів</h2>'+
-    '<label>Період <select class="funnel-period" aria-label="Період" data-funnel-days><option value="7">Останні 7 днів</option><option value="30">Останні 30 днів</option></select></label>'+
-    '<p class="muted">Одна сесія рахується один раз на кожному етапі. Прямий перехід до оформлення зараховується як початок покупки. Дані з’являються з моменту запуску збору.</p>'+
+    '<div class="funnel-filters"><label>Період<select class="funnel-period" data-funnel-period><option value="today">Сьогодні</option><option value="yesterday">Вчора</option><option value="date">Обрана дата</option><option value="7">Останні 7 днів</option><option value="30">Останні 30 днів</option></select></label>'+
+    '<label>Дата<input type="date" class="funnel-date" data-funnel-date max="'+esc(today)+'" value="'+esc(date)+'"></label></div>'+
+    '<p class="muted">День визначається за часом першого заходу на лендинг (Київ). Наступні дії цієї сесії зараховуються до того самого дня. Дані доступні з моменту запуску збору.</p>'+
     '<div class="funnel-scroll"><table class="funnel-table"><thead><tr><th>Лендинг</th><th>Перегляди</th><th>Почали покупку</th><th>Відкрили оформлення</th><th>Замовили</th><th>Конверсія</th></tr></thead><tbody>'+body+'</tbody></table></div></section>'+
     '<section class="product"><h2>Кампанії та оголошення</h2><label>Лендинг <select class="funnel-period" data-funnel-landing><option value="">Усі лендинги</option>'+
     rows.map(row=>'<option value="'+esc(row.slug)+'">'+esc(row.title)+'</option>').join('')+'</select></label>'+
@@ -166,9 +178,20 @@ async function loadFunnel(version) {
     funnelLanding = landing.value;
     items.querySelector('[data-funnel-campaigns]').innerHTML = campaignRows();
   };
-  const select = items.querySelector('[data-funnel-days]');
-  select.value = String(funnelDays);
-  select.onchange = () => { funnelDays = Number(select.value); load(); };
+  const select = items.querySelector('[data-funnel-period]');
+  const dateInput = items.querySelector('[data-funnel-date]');
+  select.value = funnelPeriod;
+  select.onchange = () => {
+    if (select.value === 'date') funnelDate = dateInput.value || today;
+    funnelPeriod = select.value;
+    load();
+  };
+  dateInput.onchange = () => {
+    if (!dateInput.value || !dateInput.validity.valid) return;
+    funnelDate = dateInput.value;
+    funnelPeriod = 'date';
+    load();
+  };
 }
 function revealEditor() {
   const heading = editor.querySelector('h2');
@@ -871,17 +894,29 @@ Bun.serve({ port, async fetch(request) {
       }
     }
     if (url.pathname === '/api/admin/funnel' && request.method === 'GET') {
+      const date = url.searchParams.get('date');
       const days = url.searchParams.get('days') === '7' ? 7 : 30;
+      if (date !== null) {
+        const validFormat = /^[1-9]\d{3}-\d{2}-\d{2}$/.test(date);
+        const parsed = validFormat ? new Date(date+'T00:00:00Z') : null;
+        if (!parsed || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0,10) !== date) {
+          return json({error:'Укажіть коректну дату'},400);
+        }
+      }
+      const periodFilter = date
+        ? "s.started_at >= ($1::date::timestamp AT TIME ZONE 'Europe/Kyiv') AND s.started_at < (($1::date + 1)::timestamp AT TIME ZONE 'Europe/Kyiv')"
+        : "s.started_at >= now()-($1::int * interval '1 day')";
+      const period = [date ?? days];
       if (url.searchParams.get('breakdown') === 'campaign') {
         const {rows} = await db.query(
-          "SELECT l.title,l.slug,s.attribution,count(*)::int AS views,count(*) FILTER (WHERE s.stage>=2)::int AS buy_clicks,count(*) FILTER (WHERE s.stage>=3)::int AS checkouts,count(*) FILTER (WHERE s.stage=4)::int AS orders FROM landing_funnel_sessions s JOIN landing_pages l ON l.id=s.landing_id WHERE s.started_at>=now()-($1::int * interval '1 day') GROUP BY l.id,s.attribution ORDER BY orders DESC,views DESC,l.title,s.attribution",
-          [days],
+          "SELECT l.title,l.slug,s.attribution,count(*)::int AS views,count(*) FILTER (WHERE s.stage>=2)::int AS buy_clicks,count(*) FILTER (WHERE s.stage>=3)::int AS checkouts,count(*) FILTER (WHERE s.stage=4)::int AS orders FROM landing_funnel_sessions s JOIN landing_pages l ON l.id=s.landing_id WHERE "+periodFilter+" GROUP BY l.id,s.attribution ORDER BY orders DESC,views DESC,l.title,s.attribution",
+          period,
         );
         return Response.json(rows,{headers:{'cache-control':'private, no-store'}});
       }
       const {rows} = await db.query(
-        "SELECT l.title,l.slug,count(s.visit_id)::int AS views,count(*) FILTER (WHERE s.stage>=2)::int AS buy_clicks,count(*) FILTER (WHERE s.stage>=3)::int AS checkouts,count(*) FILTER (WHERE s.stage=4)::int AS orders FROM landing_pages l LEFT JOIN landing_funnel_sessions s ON s.landing_id=l.id AND s.started_at >= now()-($1::int * interval '1 day') WHERE l.status='published' OR s.visit_id IS NOT NULL GROUP BY l.id ORDER BY views DESC,l.title",
-        [days],
+        "SELECT l.title,l.slug,count(s.visit_id)::int AS views,count(*) FILTER (WHERE s.stage>=2)::int AS buy_clicks,count(*) FILTER (WHERE s.stage>=3)::int AS checkouts,count(*) FILTER (WHERE s.stage=4)::int AS orders FROM landing_pages l LEFT JOIN landing_funnel_sessions s ON s.landing_id=l.id AND "+periodFilter+" WHERE l.status='published' OR s.visit_id IS NOT NULL GROUP BY l.id ORDER BY views DESC,l.title",
+        period,
       );
       return Response.json(rows,{headers:{'cache-control':'private, no-store'}});
     }
