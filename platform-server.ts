@@ -783,16 +783,15 @@ Bun.serve({ port, async fetch(request) {
       id: product.variant_id ? product.id+'~'+product.variant_id : product.id, quantity: product.quantity, item_price: Number(product.price_kopecks) / 100,
     }));
     const marketing = b.marketingConsent === true;
-    const purchase = marketing && orderLanding?.pixel_id ? {
+    const leadParameters = marketing && orderLanding?.pixel_id ? {
       currency: 'UAH', value: total / 100, order_id: order.public_id,
       content_type: 'product', content_ids: contents.map(item => item.id), contents,
       num_items: contents.reduce((count, item) => count + item.quantity, 0),
       content_name: orderLanding.title,
     } : null;
     const leadEventId = metaEventId+'-lead';
-    let metaDelivery: Promise<boolean> | null = null;
     let metaLeadDelivery: Promise<boolean> | null = null;
-    if (purchase && orderLanding.capi_token_encrypted) {
+    if (leadParameters && orderLanding.capi_token_encrypted) {
       const userData: Record<string, string | string[]> = {
         client_user_agent: request.headers.get('user-agent') || '',
       };
@@ -803,24 +802,19 @@ Bun.serve({ port, async fetch(request) {
         const value = String(b.metaAttribution?.[name] || '');
         if (/^fb\.\d+\.\d+\.[A-Za-z0-9_.-]{1,250}$/.test(value)) userData[name] = value;
       }
-      const eventFields = {
-        event_time: Math.floor(Date.now() / 1000),
+      metaLeadDelivery = sendMetaEvent(orderLanding, {
+        event_name: 'Lead', event_id: leadEventId, event_time: Math.floor(Date.now() / 1000),
         action_source: 'website',
         event_source_url: 'https://herbio.store/checkout?landing=' + encodeURIComponent(orderLanding.slug),
-        user_data: userData, custom_data: purchase,
-      };
-      const deliver = (eventName: string, eventId: string) => sendMetaEvent(orderLanding, {
-        ...eventFields, event_name: eventName, event_id: eventId,
+        user_data: userData, custom_data: leadParameters,
       }).catch(() => {
-        console.warn('Meta event delivery failed', { event: eventName, orderId: order.public_id });
+        console.warn('Meta Lead delivery failed', {orderId:order.public_id});
         return false;
       });
-      metaDelivery = deliver('Purchase', metaEventId);
-      metaLeadDelivery = deliver('Lead', leadEventId);
     }
     let sheetSynced=true;try{await appendOrderToSheet({publicId:order.public_id,customer:c,city:String(c.novaPoshtaCity||''),branch:String(c.novaPoshtaBranch||''),contact:String(b.contactMethod||''),source:b.telegramInitData?'telegram':'web',landing:orderLanding?.slug||'',attribution,items:products.map((p:any)=>({name:[p.name,p.variant_label].filter(Boolean).join(' · '),quantity:p.quantity,isUpsell:Array.isArray(b.upsellProductIds)&&b.upsellProductIds.includes(p.id),amount:Number(p.price_kopecks)*p.quantity})),total,discount,createdAt:new Date()})}catch(error){sheetSynced=false;console.error('Google Sheets order sync failed',error)};
     void sendOrderToTelegram({publicId:order.public_id,customer:c,city:String(c.novaPoshtaCity||''),branch:String(c.novaPoshtaBranch||''),contact:String(b.contactMethod||''),items:products.map((p:any)=>({name:[p.name,p.variant_label].filter(Boolean).join(' · '),quantity:p.quantity,isUpsell:Array.isArray(b.upsellProductIds)&&b.upsellProductIds.includes(p.id),amount:Number(p.price_kopecks)*p.quantity})),total,discount}).catch(error=>console.error('Telegram order notify failed',error));
-    return json({orderId:order.public_id,loyaltyRate:profile?.loyaltyRate||0,sheetSynced, ...(purchase ? { metaEventId, leadEventId, metaPixelId: orderLanding.pixel_id, purchase, metaServerSent: await metaDelivery, metaLeadServerSent: await metaLeadDelivery } : {}), ...(marketing && orderLanding?.tiktok_pixel_id ? { tiktokLead: {pixelId:orderLanding.tiktok_pixel_id, eventId:leadEventId} } : {})},201);
+    return json({orderId:order.public_id,loyaltyRate:profile?.loyaltyRate||0,sheetSynced, ...(leadParameters ? { metaLead: {pixelId:orderLanding.pixel_id,eventId:leadEventId,parameters:leadParameters}, metaLeadServerSent: await metaLeadDelivery } : {}), ...(marketing && orderLanding?.tiktok_pixel_id ? { tiktokLead: {pixelId:orderLanding.tiktok_pixel_id, eventId:leadEventId} } : {})},201);
   }
   if (url.pathname === '/admin.js') { if (!requireAdmin(request)) return new Response('Unauthorized', { status: 401 }); return new Response(adminClient, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-store' } }); }
   if (url.pathname === '/') return Response.redirect(new URL('/admin', url), 302);
@@ -852,7 +846,7 @@ Bun.serve({ port, async fetch(request) {
       const eventId = 'herbio-capi-test-' + crypto.randomUUID();
       try {
         const result = await postMetaEvent({...integration,pixel_id:pixelId},{
-          event_name:'Purchase',
+          event_name:'Lead',
           event_id:eventId,
           event_time:Math.floor(Date.now()/1000),
           action_source:'website',
