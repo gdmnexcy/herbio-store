@@ -34,7 +34,7 @@ const adminPage = html('Адмінка', `
   <div class="brand">HERBIO <span>ADMIN</span></div>
   <section class="hero compact"><p class="eyebrow">ЄДИНА CMS</p><h1>Керуйте магазином і рекламою.</h1><p class="muted">Товари, сторінки сайту й окремі рекламні лендинги — без редагування коду.</p></section>
   <nav class="tabs"><button data-tab="products" class="active">Товари</button><button data-tab="landings">Лендинги</button><button data-tab="pages">Сторінки сайту</button><button data-tab="funnel">Воронка</button></nav>
-  <section class="toolbar"><button class="button" id="create">+ Додати товар</button><span id="notice" class="muted"></span></section>
+  <section class="toolbar"><button class="button" id="create">+ Додати товар</button><button class="secondary" id="refreshFunnel" type="button" hidden>Оновити статистику</button><span id="notice" class="muted" role="status"></span></section>
   <section class="panel" id="editor" style="scroll-margin-top:16px" hidden></section><section class="products" id="items"><p class="muted">Завантаження…</p></section>
 </main>
 <style>
@@ -49,7 +49,14 @@ const sameSecret = (left: string, right: string) => {
 };
 const adminClient = String.raw`window.addEventListener('error',function(event){console.error('HERBIO Admin error',event.error||event.message)});window.addEventListener('unhandledrejection',function(event){console.error('HERBIO Admin request error',event.reason)});
 
-const items=document.getElementById('items'),editor=document.getElementById('editor'),notice=document.getElementById('notice'),create=document.getElementById('create');let tab='products',cache=[],loadVersion=0;
+const items=document.getElementById('items'),editor=document.getElementById('editor'),notice=document.getElementById('notice'),create=document.getElementById('create');const refreshFunnel = document.getElementById('refreshFunnel');
+const adminViewKey = 'herbio_admin_view';
+let adminView = {};
+try { adminView = JSON.parse(sessionStorage.getItem(adminViewKey) || '{}') || {}; } catch {}
+let tab=['products','landings','pages','funnel'].includes(adminView.tab)?adminView.tab:'products',cache=[],loadVersion=0;
+function rememberAdminView() {
+  try { sessionStorage.setItem(adminViewKey,JSON.stringify({tab,period:funnelPeriod,date:funnelDate,landing:funnelLanding})); } catch {}
+}
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));const money=v=>new Intl.NumberFormat('uk-UA',{style:'currency',currency:'UAH',maximumFractionDigits:0}).format(Number(v)/100);
 async function api(path,opt={}){const r=await fetch(path,{credentials:'same-origin',headers:{'content-type':'application/json'},...opt});const d=await r.json().catch(()=>null);if(!r.ok||!d)throw Error(d?.error||'Не вдалося виконати запит ('+r.status+'). Спробуйте ще раз.');return d}function msg(t,b=false){notice.textContent=t;notice.style.color=b?'#a13a33':'#1f4d36';setTimeout(()=>notice.textContent='',5000)}function cancel(){editor.hidden=true}
 function productForm(p={active:true,catalog_visible:true}){editor.hidden=false;editor.innerHTML='<p class="eyebrow">'+(p.id?'РЕДАГУВАННЯ ТОВАРУ':'НОВИЙ ТОВАР')+'</p><h2>'+ (p.id?'Змінити товар':'Додати товар')+'</h2><form id="form" class="form-grid"><input name="name" required placeholder="Назва" value="'+esc(p.name)+'"><input name="category" placeholder="Категорія" value="'+esc(p.category)+'"><input name="price" required type="number" min="0" step="0.01" placeholder="Базова ціна, ₴" value="'+(p.price_kopecks==null?'':p.price_kopecks/100)+'"><input name="format" placeholder="Формат" value="'+esc(p.format)+'"><label class="wide">Фасовки та ціни <textarea name="variants" placeholder="100 г | 449">'+esc((Array.isArray(p.variants)?p.variants:[]).map(v=>v.grams+' | '+v.price).join('\n'))+'</textarea><small>Кожна фасовка з нового рядка, наприклад «100 г | 449». Перша фасовка обрана за замовчуванням. Для товару з однією фасовкою можна залишити це поле порожнім.</small></label><textarea class="wide" name="shortDescription" placeholder="Короткий опис">'+esc(p.short_description)+'</textarea><textarea class="wide" name="description" placeholder="Повний опис">'+esc(p.description)+'</textarea><input class="wide" name="note" placeholder="Примітка" value="'+esc(p.note)+'"><label class="wide">Фото товару <input name="image" type="file" accept="image/png,image/jpeg,image/webp"></label><label class="check wide"><input name="isHot" type="checkbox" '+(p.is_hot?'checked':'')+'> HOT · показувати в топ-3 на головній</label><label class="check wide"><input name="active" type="checkbox" '+(p.active?'checked':'')+'> Товар активний для замовлень</label><label class="check wide"><input name="catalogVisible" type="checkbox" '+(p.catalog_visible!==false?'checked':'')+'> Показувати у каталозі та на головній</label><div class="wide actions"><button class="button">Зберегти</button><button class="secondary" type="button" id="cancel">Скасувати</button></div></form>';document.getElementById('cancel').onclick=cancel;document.getElementById('form').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),body={name:f.get('name'),category:f.get('category'),price:Number(f.get('price')),format:f.get('format'),shortDescription:f.get('shortDescription'),description:f.get('description'),note:f.get('note'),variants:f.get('variants'),active:f.get('active')==='on',catalogVisible:f.get('catalogVisible')==='on',isHot:f.get('isHot')==='on'};const file=f.get('image');try{if(file&&file.name){const fd=new FormData();fd.append('file',file);const up=await fetch('/api/admin/media',{method:'POST',body:fd});const media=await up.json();if(!up.ok)throw Error(media.error||'Не вдалося завантажити фото');body.imageId=media.id}await api(p.id?'/api/admin/products/'+p.id:'/api/admin/products',{method:p.id?'PATCH':'POST',body:JSON.stringify(body)});cancel();msg('Товар збережено');load()}catch(e){msg(e.message,true)}}}
@@ -128,10 +135,10 @@ function appendLandingTikTokForm(landing) {
   };
 }
 function pageForm(p){editor.hidden=false;const c=p.content||{};editor.innerHTML='<p class="eyebrow">СТОРІНКА САЙТУ</p><h2>'+esc(p.title)+'</h2><form id="form" class="form-grid"><input class="wide" name="title" required placeholder="Назва сторінки" value="'+esc(p.title)+'"><input name="eyebrow" placeholder="Надзаголовок" value="'+esc(c.eyebrow)+'"><input name="headline" placeholder="Заголовок" value="'+esc(c.headline)+'"><div class="wide"><button class="secondary" type="button" data-page-heading>Підзаголовок</button><small> Виділіть рядок або поставте в нього курсор.</small><textarea class="wide" name="lead" placeholder="Основний текст">'+esc(c.lead)+'</textarea></div><input class="wide" name="cta" placeholder="Текст кнопки (за потреби)" value="'+esc(c.cta)+'"><div class="wide actions"><button class="button">Зберегти тексти</button><button class="secondary" type="button" id="cancel">Скасувати</button></div></form>';document.getElementById('cancel').onclick=cancel;bindPageHeading(editor);document.getElementById('form').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget);try{await api('/api/admin/pages/'+p.page_key,{method:'PATCH',body:JSON.stringify({title:f.get('title'),content:{eyebrow:f.get('eyebrow'),headline:f.get('headline'),lead:f.get('lead'),cta:f.get('cta')}})});cancel();msg('Тексти сторінки збережено');load()}catch(e){msg(e.message,true)}}}
-function card(x,type){if(type==='products')return '<article class="product"><div class="product-head"><div><p class="eyebrow">'+esc(x.category||'HERBIO')+'</p><h2>'+esc(x.name)+'</h2><p>'+esc(x.short_description||x.description||'Без опису')+'</p><strong>'+money(x.price_kopecks)+'</strong></div><span class="tag '+(x.active?'':'off')+'">'+(x.active?'Активний':'Вимкнений')+'</span><span class="tag '+(x.catalog_visible!==false?'':'off')+'">'+(x.catalog_visible!==false?'У каталозі':'Лише лендинги')+'</span>'+(x.is_hot?'<span class="tag">HOT</span>':'')+'</div><div class="actions"><button class="secondary" data-edit="'+x.id+'">Редагувати</button><button class="secondary" data-toggle="'+x.id+'">'+(x.active?'Сховати':'Показати')+'</button><button class="danger" data-delete="'+x.id+'">Видалити</button></div></article>';if(type==='landings')return '<article class="product"><p class="eyebrow">'+(x.status==='published'?'ОПУБЛІКОВАНО':'ЧЕРНЕТКА')+'</p><h2>'+esc(x.title)+'</h2><p>URL: /l/'+esc(x.slug)+' · Товар: '+esc(x.product_name||'не обрано')+'</p><div class="actions"><button class="secondary" data-edit="'+x.id+'">Редагувати</button>' +(x.status==='published'?'<a class="secondary" href="/l/'+esc(x.slug)+'" target="_blank">Відкрити</a>':'')+'</div></article>';return '<article class="product"><p class="eyebrow">СТОРІНКА</p><h2>'+esc(x.title)+'</h2><p>'+esc(x.content?.headline||'')+'</p><div class="actions"><button class="secondary" data-edit="'+x.page_key+'">Редагувати тексти</button></div></article>'}
-let funnelPeriod = 'today';
-let funnelDate = '';
-let funnelLanding = '';
+function card(x,type){if(type==='products')return '<article class="product"><div class="product-head"><div><p class="eyebrow">'+esc(x.category||'HERBIO')+'</p><h2>'+esc(x.name)+'</h2><p>'+esc(x.short_description||x.description||'Без опису')+'</p><strong>'+money(x.price_kopecks)+'</strong></div><span class="tag '+(x.active?'':'off')+'">'+(x.active?'Активний':'Вимкнений')+'</span><span class="tag '+(x.catalog_visible!==false?'':'off')+'">'+(x.catalog_visible!==false?'У каталозі':'Лише лендинги')+'</span>'+(x.is_hot?'<span class="tag">HOT</span>':'')+'</div><div class="actions"><button class="secondary" data-edit="'+x.id+'">Редагувати</button><button class="secondary" data-toggle="'+x.id+'">'+(x.active?'Сховати':'Показати')+'</button><button class="danger" data-delete="'+x.id+'">Видалити</button></div></article>';if(type==='landings')return '<article class="product"><p class="eyebrow">'+(x.status==='published'?'ОПУБЛІКОВАНО':'ЧЕРНЕТКА')+'</p><h2>'+esc(x.title)+'</h2><p>URL: /l/'+esc(x.slug)+' · Товар: '+esc(x.product_name||'не обрано')+'</p><div class="actions"><button class="secondary" data-edit="'+x.id+'">Редагувати</button>' +(x.status==='published'?'<a class="secondary" href="https://herbio.store/l/'+esc(x.slug)+'" target="_blank" rel="noopener">Відкрити</a><a class="secondary" href="https://herbio.store/l/'+esc(x.slug)+'?herbio_preview=1" target="_blank" rel="noopener">Перегляд без статистики</a>':'')+'</div></article>';return '<article class="product"><p class="eyebrow">СТОРІНКА</p><h2>'+esc(x.title)+'</h2><p>'+esc(x.content?.headline||'')+'</p><div class="actions"><button class="secondary" data-edit="'+x.page_key+'">Редагувати тексти</button></div></article>'}
+let funnelPeriod = ['today','yesterday','date','7','30'].includes(adminView.period) ? adminView.period : 'today';
+let funnelDate = typeof adminView.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(adminView.date) ? adminView.date : '';
+let funnelLanding = typeof adminView.landing === 'string' ? adminView.landing : '';
 function kyivFunnelDate(daysAgo = 0) {
   const today = new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Kyiv',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   const day = new Date(today+'T00:00:00Z');
@@ -167,15 +174,16 @@ async function loadFunnel(version) {
   items.innerHTML = '<section class="product"><h2>Воронка лендингів</h2>'+
     '<div class="funnel-filters"><label>Період<select class="funnel-period" data-funnel-period><option value="today">Сьогодні</option><option value="yesterday">Вчора</option><option value="date">Обрана дата</option><option value="7">Останні 7 днів</option><option value="30">Останні 30 днів</option></select></label>'+
     '<label>Дата<input type="date" class="funnel-date" data-funnel-date max="'+esc(today)+'" value="'+esc(date)+'"></label></div>'+
-    '<p class="muted">День визначається за часом першого заходу на лендинг (Київ). Наступні дії цієї сесії зараховуються до того самого дня. Дані доступні з моменту запуску збору.</p>'+
-    '<div class="funnel-scroll"><table class="funnel-table"><thead><tr><th>Лендинг</th><th>Перегляди</th><th>Почали покупку</th><th>Відкрили оформлення</th><th>Замовили</th><th>Конверсія</th></tr></thead><tbody>'+body+'</tbody></table></div></section>'+
+    '<p class="muted">Перегляд зараховується один раз на браузер і лендинг за день (Київ), якщо відвідувач дозволив аналітику. Наступні дії зараховуються до дня заходу. У звітах за кілька днів денні перегляди підсумовуються.</p>'+
+    '<div class="funnel-scroll"><table class="funnel-table"><thead><tr><th>Лендинг</th><th>Унікальні перегляди</th><th>Почали покупку</th><th>Відкрили оформлення</th><th>Замовили</th><th>Конверсія</th></tr></thead><tbody>'+body+'</tbody></table></div></section>'+
     '<section class="product"><h2>Кампанії та оголошення</h2><label>Лендинг <select class="funnel-period" data-funnel-landing><option value="">Усі лендинги</option>'+
     rows.map(row=>'<option value="'+esc(row.slug)+'">'+esc(row.title)+'</option>').join('')+'</select></label>'+
-    '<div class="funnel-scroll"><table class="funnel-table funnel-campaign-table"><thead><tr><th>Лендинг</th><th>Кампанія</th><th>Група оголошень</th><th>Оголошення</th><th>Перегляди</th><th>Почали покупку</th><th>Відкрили оформлення</th><th>Замовили</th><th>Конверсія</th></tr></thead><tbody data-funnel-campaigns>'+campaignRows()+'</tbody></table></div></section>';
+    '<div class="funnel-scroll"><table class="funnel-table funnel-campaign-table"><thead><tr><th>Лендинг</th><th>Кампанія</th><th>Група оголошень</th><th>Оголошення</th><th>Унікальні перегляди</th><th>Почали покупку</th><th>Відкрили оформлення</th><th>Замовили</th><th>Конверсія</th></tr></thead><tbody data-funnel-campaigns>'+campaignRows()+'</tbody></table></div></section>';
   const landing = items.querySelector('[data-funnel-landing]');
   landing.value = funnelLanding;
   landing.onchange = () => {
     funnelLanding = landing.value;
+    rememberAdminView();
     items.querySelector('[data-funnel-campaigns]').innerHTML = campaignRows();
   };
   const select = items.querySelector('[data-funnel-period]');
@@ -184,12 +192,14 @@ async function loadFunnel(version) {
   select.onchange = () => {
     if (select.value === 'date') funnelDate = dateInput.value || today;
     funnelPeriod = select.value;
+    rememberAdminView();
     load();
   };
   dateInput.onchange = () => {
     if (!dateInput.value || !dateInput.validity.valid) return;
     funnelDate = dateInput.value;
     funnelPeriod = 'date';
+    rememberAdminView();
     load();
   };
 }
@@ -239,16 +249,19 @@ items.addEventListener('click', async event => {
   }
 });
 
-async function load({keepEditor=false} = {}) {
+async function load({keepEditor=false,refresh=false} = {}) {
   const version = ++loadVersion;
   const section = tab;
   if (!keepEditor) cancel();
   create.hidden = section === 'funnel';
+  refreshFunnel.hidden = section !== 'funnel';
+  refreshFunnel.disabled = true;
   create.disabled = true;
   items.textContent = 'Завантаження…';
   try {
     if (section === 'funnel') {
       await loadFunnel(version);
+      if (refresh && version === loadVersion) msg('Статистику оновлено');
       return;
     }
     let result;
@@ -267,14 +280,29 @@ async function load({keepEditor=false} = {}) {
     if (version !== loadVersion) return;
     items.innerHTML = '<p class="muted">Не вдалося завантажити дані.</p>';
     msg(error.message,true);
+  } finally {
+    if (version === loadVersion) refreshFunnel.disabled = false;
   }
 }
+refreshFunnel.onclick=()=>{if(tab==='funnel')load({refresh:true});};
 create.onclick=()=>{
   if (tab === 'products') productForm();
   else if (tab === 'landings') landingForm();
   else return;
   revealEditor();
-};document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;document.querySelectorAll('[data-tab]').forEach(q=>q.classList.toggle('active',q===b));load()});load();
+};
+const tabs = document.querySelectorAll('[data-tab]');
+function showActiveTab() {
+  tabs.forEach(button=>button.classList.toggle('active',button.dataset.tab===tab));
+}
+tabs.forEach(button=>button.onclick=()=>{
+  tab=button.dataset.tab;
+  rememberAdminView();
+  showActiveTab();
+  load();
+});
+showActiveTab();
+load();
 `;
 
 const requireAdmin = (request: Request) => {
