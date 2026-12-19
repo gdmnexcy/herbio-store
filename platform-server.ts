@@ -152,9 +152,11 @@ async function loadFunnel(version) {
   const date = funnelPeriod === 'today' ? today : funnelPeriod === 'yesterday' ? kyivFunnelDate(1) :
     funnelPeriod === 'date' ? funnelDate || today : '';
   const path = '/api/admin/funnel?'+(date ? 'date='+encodeURIComponent(date) : 'days='+funnelPeriod);
-  const [rows,campaigns] = await Promise.all([
+  const [rows,campaigns,newVisitors,loads] = await Promise.all([
     api(path,{cache:'no-store'}),
     api(path+'&breakdown=campaign',{cache:'no-store'}),
+    api(path+'&breakdown=new-visitors',{cache:'no-store'}),
+    api(path+'&breakdown=loads',{cache:'no-store'}),
   ]);
   if (version !== loadVersion) return;
   const fmt = new Intl.NumberFormat('uk-UA',{maximumFractionDigits:1});
@@ -165,7 +167,8 @@ async function loadFunnel(version) {
   const cells = row => step(row.views,0)+step(row.buy_clicks,row.views)+step(row.checkouts,row.buy_clicks)+
     step(row.orders,row.checkouts)+'<td>'+(row.views?fmt.format(row.orders*100/row.views)+'%':'—')+'</td>';
   const landingCell = row => '<th scope="row">'+esc(row.title)+'<small>/l/'+esc(row.slug)+'</small></th>';
-  const body = rows.map(row => '<tr>'+landingCell(row)+cells(row)+'</tr>').join('');
+  const loadsBySlug = new Map(loads.map(row=>[row.slug,row.loads]));
+  const body = rows.map(row => '<tr>'+landingCell(row)+'<td>'+fmt.format(loadsBySlug.get(row.slug)||0)+'</td>'+cells(row)+'</tr>').join('');
   if (funnelLanding && !rows.some(row=>row.slug === funnelLanding)) funnelLanding = '';
   const campaignRows = () => campaigns.filter(row => !funnelLanding || row.slug === funnelLanding).map(row =>
     '<tr>'+landingCell(row)+'<td>'+esc(row.attribution?.campaign||(row.attribution?.adset||row.attribution?.ad?'—':'Джерело не визначено'))+
@@ -174,8 +177,11 @@ async function loadFunnel(version) {
   items.innerHTML = '<section class="product"><h2>Воронка лендингів</h2>'+
     '<div class="funnel-filters"><label>Період<select class="funnel-period" data-funnel-period><option value="today">Сьогодні</option><option value="yesterday">Вчора</option><option value="date">Обрана дата</option><option value="7">Останні 7 днів</option><option value="30">Останні 30 днів</option></select></label>'+
     '<label>Дата<input type="date" class="funnel-date" data-funnel-date max="'+esc(today)+'" value="'+esc(date)+'"></label></div>'+
-    '<p class="muted">Перегляд зараховується один раз на браузер і лендинг за день (Київ), якщо відвідувач дозволив аналітику. Наступні дії зараховуються до дня заходу. У звітах за кілька днів денні перегляди підсумовуються.</p>'+
-    '<div class="funnel-scroll"><table class="funnel-table"><thead><tr><th>Лендинг</th><th>Унікальні перегляди</th><th>Почали покупку</th><th>Відкрили оформлення</th><th>Замовили</th><th>Конверсія</th></tr></thead><tbody>'+body+'</tbody></table></div></section>'+
+    '<p><strong>Нові відвідувачі всього сайту: '+fmt.format(newVisitors.count)+'</strong></p>'+
+    '<p class="muted">Перший зафіксований візит браузера після згоди на аналітику. Дані накопичуються з моменту запуску лічильника.</p>'+
+    '<p class="muted">«Усі відкриття» включають повторні завантаження лендингу. Для цього показника згода, cookies та пікселі не потрібні.</p>'+
+    '<p class="muted">Перегляд лендингу зараховується один раз на браузер і лендинг за день (Київ), якщо відвідувач дозволив аналітику. Наступні дії зараховуються до дня заходу. У звітах за кілька днів денні перегляди підсумовуються.</p>'+
+    '<div class="funnel-scroll"><table class="funnel-table"><thead><tr><th>Лендинг</th><th>Усі відкриття</th><th>Унікальні перегляди</th><th>Почали покупку</th><th>Відкрили оформлення</th><th>Замовили</th><th>Конверсія</th></tr></thead><tbody>'+body+'</tbody></table></div></section>'+
     '<section class="product"><h2>Кампанії та оголошення</h2><label>Лендинг <select class="funnel-period" data-funnel-landing><option value="">Усі лендинги</option>'+
     rows.map(row=>'<option value="'+esc(row.slug)+'">'+esc(row.title)+'</option>').join('')+'</select></label>'+
     '<div class="funnel-scroll"><table class="funnel-table funnel-campaign-table"><thead><tr><th>Лендинг</th><th>Кампанія</th><th>Група оголошень</th><th>Оголошення</th><th>Унікальні перегляди</th><th>Почали покупку</th><th>Відкрили оформлення</th><th>Замовили</th><th>Конверсія</th></tr></thead><tbody data-funnel-campaigns>'+campaignRows()+'</tbody></table></div></section>';
@@ -624,6 +630,37 @@ Bun.serve({ port, async fetch(request) {
     return json({ landing:{...landing, offer_cards:Array.isArray(landing.offer_cards)?landing.offer_cards:[], hero_image_url:landing.hero_image_id ? 'https://herbio-app-production.up.railway.app/media/' + landing.hero_image_id : null}, product:productData, upsells:upsellData, metaPixelId:pixel?.pixel_id || null, tiktokPixelId:landing.tiktok_pixel_id || null });
   }
 
+
+
+  if (url.pathname === '/api/public/landing-load' && request.method === 'POST') {
+    if (request.headers.get('origin') !== 'https://herbio.store') return json({error:'Forbidden'},403);
+    if (Number(request.headers.get('content-length') || 0) > 256) return json({error:'Invalid landing'},413);
+    const raw = await request.text();
+    if (Buffer.byteLength(raw) > 256) return json({error:'Invalid landing'},413);
+    let payload;
+    try { payload = JSON.parse(raw); } catch { return json({error:'Invalid landing'},400); }
+    if (typeof payload?.landing !== 'string' || !/^[a-z0-9-]{1,120}$/.test(payload.landing)) return json({error:'Invalid landing'},400);
+    await db.query(
+      "INSERT INTO landing_daily_loads(landing_id,day,loads) SELECT id,(now() AT TIME ZONE 'Europe/Kyiv')::date,1 FROM landing_pages WHERE slug=$1 AND status='published' ON CONFLICT (landing_id,day) DO UPDATE SET loads=landing_daily_loads.loads+1",
+      [payload.landing],
+    );
+    return new Response(null,{status:204});
+  }
+
+  if (url.pathname === '/api/public/site-visit' && request.method === 'POST') {
+    if (request.headers.get('origin') !== 'https://herbio.store') return json({error:'Forbidden'},403);
+    if (Number(request.headers.get('content-length') || 0) > 256) return json({error:'Invalid visit'},413);
+    const raw = await request.text();
+    if (Buffer.byteLength(raw) > 256) return json({error:'Invalid visit'},413);
+    let payload;
+    try { payload = JSON.parse(raw); } catch { return json({error:'Invalid visit'},400); }
+    if (typeof payload?.id !== 'string' || !funnelVisitPattern.test(payload.id)) return json({error:'Invalid visit'},400);
+    await db.query('INSERT INTO site_first_visits(visitor_key) VALUES($1) ON CONFLICT DO NOTHING',[
+      tokenHash(payload.id.toLowerCase()),
+    ]);
+    return new Response(null,{status:204});
+  }
+
   if (url.pathname === '/api/public/funnel' && request.method === 'POST') {
     if (request.headers.get('origin') !== 'https://herbio.store') return json({error:'Forbidden'},403);
     if (Number(request.headers.get('content-length') || 0) > 4096) return json({error:'Invalid event'},400);
@@ -931,10 +968,26 @@ Bun.serve({ port, async fetch(request) {
           return json({error:'Укажіть коректну дату'},400);
         }
       }
-      const periodFilter = date
-        ? "s.started_at >= ($1::date::timestamp AT TIME ZONE 'Europe/Kyiv') AND s.started_at < (($1::date + 1)::timestamp AT TIME ZONE 'Europe/Kyiv')"
-        : "s.started_at >= now()-($1::int * interval '1 day')";
+
+      const inPeriod = (column: 's.started_at'|'s.first_seen_at') => date
+        ? column+" >= ($1::date::timestamp AT TIME ZONE 'Europe/Kyiv') AND "+column+" < (($1::date + 1)::timestamp AT TIME ZONE 'Europe/Kyiv')"
+        : column+" >= now()-($1::int * interval '1 day')";
       const period = [date ?? days];
+      if (url.searchParams.get('breakdown') === 'new-visitors') {
+        const {rows} = await db.query('SELECT count(*)::int AS count FROM site_first_visits s WHERE '+inPeriod('s.first_seen_at'),period);
+        return Response.json(rows[0],{headers:{'cache-control':'private, no-store'}});
+      }
+      if (url.searchParams.get('breakdown') === 'loads') {
+        const loadPeriod = date
+          ? "s.day=$1::date"
+          : "s.day>=(now() AT TIME ZONE 'Europe/Kyiv')::date-($1::int-1)";
+        const {rows} = await db.query(
+          "SELECT l.slug,sum(s.loads)::int AS loads FROM landing_daily_loads s JOIN landing_pages l ON l.id=s.landing_id WHERE "+loadPeriod+" GROUP BY l.slug",
+          period,
+        );
+        return Response.json(rows,{headers:{'cache-control':'private, no-store'}});
+      }
+      const periodFilter = inPeriod('s.started_at');
       if (url.searchParams.get('breakdown') === 'campaign') {
         const {rows} = await db.query(
           "SELECT l.title,l.slug,s.attribution,count(*)::int AS views,count(*) FILTER (WHERE s.stage>=2)::int AS buy_clicks,count(*) FILTER (WHERE s.stage>=3)::int AS checkouts,count(*) FILTER (WHERE s.stage=4)::int AS orders FROM landing_funnel_sessions s JOIN landing_pages l ON l.id=s.landing_id WHERE "+periodFilter+" GROUP BY l.id,s.attribution ORDER BY orders DESC,views DESC,l.title,s.attribution",

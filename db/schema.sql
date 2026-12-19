@@ -249,3 +249,17 @@ ALTER TABLE landing_funnel_sessions ADD COLUMN IF NOT EXISTS attribution JSONB N
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS ad_attribution JSONB NOT NULL DEFAULT '{}'::jsonb;
 
 ALTER TABLE landing_pages ADD COLUMN IF NOT EXISTS tiktok_pixel_id TEXT;
+
+CREATE TABLE IF NOT EXISTS site_first_visits (
+  visitor_key TEXT PRIMARY KEY,
+  first_seen_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS site_first_visits_first_seen_at_idx ON site_first_visits(first_seen_at);
+
+CREATE TABLE IF NOT EXISTS landing_daily_loads (
+  landing_id UUID NOT NULL REFERENCES landing_pages(id) ON DELETE CASCADE,
+  day DATE NOT NULL,
+  loads BIGINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (landing_id, day)
+);
+CREATE INDEX IF NOT EXISTS landing_daily_loads_day_idx ON landing_daily_loads(day);
